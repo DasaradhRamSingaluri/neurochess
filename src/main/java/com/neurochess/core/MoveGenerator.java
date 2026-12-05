@@ -23,6 +23,20 @@ public final class MoveGenerator {
         return n;
     }
 
+    /** Fills `moves` with fully legal moves and returns how many. Leaves the board unchanged. */
+    public static int generateLegal(Board board, int[] moves) {
+        int[] pseudo = new int[MAX_MOVES];
+        int count = generate(board, pseudo);
+        Side us = board.sideToMove();
+        int n = 0;
+        for (int i = 0; i < count; i++) {
+            board.makeMove(pseudo[i]);
+            if (!board.isInCheck(us)) moves[n++] = pseudo[i];
+            board.unmakeMove(pseudo[i]);
+        }
+        return n;
+    }
+
     private static int addTargets(int from, long targets, long enemy, int[] moves, int n) {
         while (targets != 0) {
             int to = Long.numberOfTrailingZeros(targets);
