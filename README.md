@@ -14,6 +14,7 @@ This README documents what exists **today**. Planned work is listed separately a
 - Bitboard chess core with full rules: castling, en passant, promotions, check and pins.
 - **Move generation validated with perft**: node counts match the published reference values on the start position (to depth 6) and five standard stress-test positions.
 - About **17 million nodes/second** on the depth-6 start-position perft (single-threaded, measured on the author's laptop; JIT warm-up makes shallow depths look slower).
+- **Playable JavaFX app** (human vs human for now): click-to-move, legal-move hints, check and last-move highlighting, promotion dialog, undo, move list, and checkmate/stalemate/fifty-move detection.
 - 67 automated JUnit tests.
 
 ## Tech stack
@@ -38,7 +39,8 @@ This README documents what exists **today**. Planned work is listed separately a
 | 4.4 | Pseudo-legal move generation | Done |
 | 4.5 | Make/unmake move and legal-move generation | Done |
 | 4.6 | Perft validation | Done |
-| Next | Connect the JavaFX board to the real `Board` | Next |
+| UI | JavaFX board connected to the real `Board` (human vs human) | Done |
+| Next | Classic engine: evaluation and search | Next |
 
 ## Project structure
 
@@ -268,9 +270,28 @@ The program entry point. It only calls `NeuroChessApp.main`. This indirection ex
 
 ### `NeuroChessApp`
 
-The JavaFX `Application`. It builds the window: an 8x8 `GridPane` where each cell is a `StackPane` containing a coloured `Rectangle` (light `#f0d9b5`, dark `#b58863`) and, where applicable, a `Text` node with the Unicode chess glyph for the piece. A status label sits below the board.
+The JavaFX `Application`. It owns a real `Board` and plays human-vs-human games. The UI is a thin layer: **all chess rules come from `core`**, and the app never decides on its own whether a move is legal.
 
-*Current limitation:* the pieces shown come from a hard-coded display array, not from `Board`. Connecting the UI to the real `Board` (click-to-move, legal-move highlighting, undo) is the next step.
+**Layout:** an 8x8 `GridPane` of `StackPane` cells on the left (square colour, highlight overlays, piece glyph, move hint, all stacked in that order), and a side panel on the right with the title, status text, mode label, Undo and New game buttons, and the move list.
+
+**Game flow**
+
+1. After every change, `refresh()` calls `MoveGenerator.generateLegal` and stores the legal moves for the side to move. Everything else in the UI is derived from that list.
+2. `onSquareClicked(sq)`:
+   - If a piece is already selected and the clicked square is a legal destination, the move is played. When several legal moves share the same from and to squares (a promotion has four), `choosePromotion` shows a dialog and picks the matching move.
+   - Otherwise, if the clicked square holds a piece of the side to move that has at least one legal move, it becomes the selection. Anything else clears the selection.
+3. `play(move)` calls `board.makeMove` and appends the move to a history list. `undo()` removes the last entry and calls `board.unmakeMove`, relying on the history stack inside `Board`. `newGame()` resets the board and clears the history.
+
+**Visual feedback**
+
+- The selected square is tinted yellow.
+- Legal destinations show a dot (quiet moves) or a ring (captures).
+- The last move's from and to squares are tinted.
+- The king's square turns red when the side to move is in check.
+
+**Game-end detection** is derived from the legal-move list: no legal moves means checkmate if the side to move is in check, otherwise stalemate. A halfmove clock of 100 or more shows a fifty-move draw. Clicks on the board are ignored once the game is over, but Undo still works.
+
+**Known gaps (not yet implemented):** no board flipping or coordinate labels, no draw by repetition or insufficient material, and the move list shows coordinate notation like `e2e4` instead of standard notation like `e4`. There is no engine opponent yet, and the UI has no automated tests; its behaviour was verified by playing scripted checks (fool's mate, castling, en passant, undo).
 
 ---
 
@@ -293,9 +314,10 @@ The JavaFX `Application`. It builds the window: an 8x8 `GridPane` where each cel
 
 - [x] Chess core: bitboards, FEN, move generation, make/unmake, legal moves
 - [x] Perft validation against published node counts
-- [ ] Connect the JavaFX board to the real `Board` (click-to-move, legal-move highlighting, undo, move list)
-- [ ] Classic engine: negamax, alpha-beta, iterative deepening, quiescence search, transposition table
-- [ ] Evaluation bar in the UI
+- [x] Connect the JavaFX board to the real `Board` (click-to-move, legal-move highlighting, undo, move list)
+- [ ] Classic engine: material and piece-square evaluation, negamax, alpha-beta, iterative deepening, quiescence search, transposition table
+- [ ] Human vs engine play and an evaluation bar in the UI
 - [ ] Python training pipeline and CNN evaluator (PyTorch, Kaggle GPU)
 - [ ] ONNX export and Java integration for NeuroChess Neural mode
+- [ ] UI polish: board flipping, coordinate labels, standard move notation, repetition and insufficient-material draws
 - [ ] Deferred: UCI protocol, PGN import/export, self-play experiments
