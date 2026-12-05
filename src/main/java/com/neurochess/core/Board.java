@@ -140,6 +140,22 @@ public final class Board {
     public int halfmoveClock() { return halfmoveClock; }
     public int fullmoveNumber() { return fullmoveNumber; }
 
+    /** True if any piece of side `by` attacks square `sq` on the current board. */
+    public boolean isSquareAttacked(int sq, Side by) {
+        long occ = occupancy();
+        if ((Attacks.pawn(by.opposite(), sq) & pieces(by, PieceType.PAWN)) != 0) return true;
+        if ((Attacks.knight(sq) & pieces(by, PieceType.KNIGHT)) != 0) return true;
+        if ((Attacks.king(sq) & pieces(by, PieceType.KING)) != 0) return true;
+        long bishopsQueens = pieces(by, PieceType.BISHOP) | pieces(by, PieceType.QUEEN);
+        if ((Attacks.bishop(sq, occ) & bishopsQueens) != 0) return true;
+        long rooksQueens = pieces(by, PieceType.ROOK) | pieces(by, PieceType.QUEEN);
+        return (Attacks.rook(sq, occ) & rooksQueens) != 0;
+    }
+
+    public int kingSquare(Side side) {
+        return Long.numberOfTrailingZeros(pieces(side, PieceType.KING));
+    }
+
     @Override
     public String toString() {
         StringBuilder sb = new StringBuilder();
