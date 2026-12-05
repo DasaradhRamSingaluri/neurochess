@@ -29,8 +29,8 @@ This README documents what exists **today**. Planned work is listed separately a
 | 4.2 | Bitboard `Board` with FEN load/save | Done |
 | 4.3 | `Move` encoding and `Attacks` tables | Done |
 | 4.4 | Pseudo-legal move generation | Done |
-| 4.5 | Make/unmake move and legality filter | Next |
-| 4.6 | Perft validation | Planned |
+| 4.5 | Make/unmake move and legal-move generation | Done |
+| 4.6 | Perft validation | Next |
 
 ## Project structure
 
@@ -40,7 +40,8 @@ src/
 │   ├── core/    Side, PieceType, Square, Board, Move, Attacks, MoveGenerator
 │   └── ui/      Launcher, NeuroChessApp
 └── test/java/com/neurochess/core/
-                 SquareTest, BoardTest, MoveTest, AttacksTest, MoveGeneratorTest
+                 SquareTest, BoardTest, MoveTest, AttacksTest,
+                 MoveGeneratorTest, MakeUnmakeTest, LegalMoveTest
 ```
 
 The `core` package has no JavaFX dependency, so the chess logic can be tested and reused independently of the UI.
@@ -86,7 +87,10 @@ while (bb != 0) {
 
 ### Pseudo-legal vs legal moves
 
-A **pseudo-legal** move obeys how the piece moves but may leave the mover's own king in check. A **legal** move does not. The generator currently produces pseudo-legal moves; the legality filter is the next step (4.5).
+A **pseudo-legal** move obeys how the piece moves but may leave the mover's own king in check. A **legal** move does not.
+
+- `MoveGenerator.generate` produces pseudo-legal moves (fast, used as the first stage).
+- `MoveGenerator.generateLegal` filters them by making each move, checking whether the mover's king is attacked, and unmaking it.
 
 ---
 
@@ -126,7 +130,7 @@ The position. Piece placement is stored as **12 bitboards**: `long[2][6]`, index
 - `enPassantSquare` (`Square.NONE` if there is none)
 - `halfmoveClock` and `fullmoveNumber`
 
-Important methods:
+**Position access and I/O**
 
 | Method | Purpose |
 |---|---|
@@ -136,20 +140,35 @@ Important methods:
 | `pieces(side, type)` | The bitboard for one piece type of one side |
 | `occupancy(side)` / `occupancy()` | All squares occupied by one side / by both |
 | `pieceCharAt(sq)` | `'P'`, `'n'`, etc. (uppercase = white), or `'.'` if empty |
-| `isSquareAttacked(sq, by)` | Whether side `by` attacks `sq` (see below) |
 | `kingSquare(side)` | The king's square, found with `numberOfTrailingZeros` |
 | `toString()` | ASCII board for debugging |
 
-**How `isSquareAttacked` works.** Instead of generating every enemy move, it works backwards from the target square:
+**Attack and check detection**
+
+`isSquareAttacked(sq, by)` works backwards from the target square instead of generating every enemy move:
 
 1. A pawn pattern from `sq` using the *opposite* side's pawn direction, intersected with the attacker's pawns. If they overlap, a pawn attacks `sq`.
 2. Knight and king patterns from `sq`, intersected with the attacker's knights and king.
 3. Bishop-style rays from `sq` (stopping at blockers), intersected with the attacker's bishops and queens.
 4. Rook-style rays from `sq`, intersected with the attacker's rooks and queens.
 
-If any intersection is non-empty, the square is attacked. This is used for castling checks now and will be used for legality checks next.
+If any intersection is non-empty, the square is attacked. `isInCheck(side)` applies this to that side's king square (and returns `false` if the board has no king, which keeps test positions simple).
 
-*Current limitation:* `Board` can be loaded from FEN and queried, but it cannot yet apply moves. Make/unmake is step 4.5.
+**Making and unmaking moves**
+
+`makeMove(int move)` applies a move in place, and `unmakeMove(int move)` reverses it exactly. This is much faster than copying the board, which matters because search will do it millions of times.
+
+`makeMove` steps:
+
+1. Find the moving piece type and record the **undo information** in a history stack: the previous castling rights, en passant square, halfmove clock and the captured piece type (or -1). The stack is four `int[MAX_PLY]` arrays indexed by the current ply, with `MAX_PLY = 1024`.
+2. **Remove the captured piece.** For en passant, the captured pawn is *not* on the destination square; it sits one rank behind it (`to - 8` for white, `to + 8` for black).
+3. **Move the piece**, swapping in the promoted piece type if the move is a promotion.
+4. **Castling:** also move the rook (h-file to f-file for kingside, a-file to d-file for queenside).
+5. **Update castling rights** with a lookup table, `CASTLING_MASK`. Every square stores which rights survive a move from or to it (for example e1 clears both white rights, h8 clears black kingside). One line, `rights &= MASK[from] & MASK[to]`, handles king moves, rook moves and rooks being captured on their home squares.
+6. **En passant square:** set to the skipped square after a double pawn push, otherwise cleared.
+7. **Clocks and turn:** the halfmove clock resets on a pawn move or capture, the fullmove number increments after Black moves, and the side to move flips.
+
+`unmakeMove` mirrors this in reverse: restore the saved state from the history stack, pick the piece up from the destination (turning a promoted piece back into a pawn), put the rook back after castling, and restore any captured piece, using the en passant square rule above where needed.
 
 ### `Move`
 
@@ -187,12 +206,15 @@ The ray-walking approach was chosen because it is simple and easy to verify. Mag
 
 ### `MoveGenerator`
 
-`generate(Board board, int[] moves)` fills a caller-provided array with every pseudo-legal move for the side to move and returns how many it wrote. `MAX_MOVES = 256` is a safe upper bound for any chess position.
+Two entry points, both filling a caller-provided `int[]` and returning how many moves they wrote. `MAX_MOVES = 256` is a safe upper bound for any chess position.
 
-Logic by piece:
+- **`generate(board, moves)`** produces **pseudo-legal** moves for the side to move.
+- **`generateLegal(board, moves)`** calls `generate`, then for each move does `makeMove`, keeps it only if the mover's king is not attacked, and `unmakeMove`. The board is left unchanged when it returns.
+
+Pseudo-legal logic by piece:
 
 - **Knights, bishops, rooks, queens, king** (`pieceMoves`): for each piece, get its attack bitboard, remove squares occupied by own pieces, then emit one move per remaining square. `addTargets` flags the move as a capture if an enemy piece stands on the target.
-- **Pawns** (`pawnMoves`): handles single pushes, double pushes from the start rank (only if both squares are empty), captures using the pawn attack table, **promotions** (four moves per promotion, with or without capture), and **en passant** when the board's en passant square is among the pawn's attacked squares.
+- **Pawns** (`pawnMoves`): single pushes, double pushes from the start rank (only if both squares are empty), captures using the pawn attack table, **promotions** (four moves per promotion, with or without capture), and **en passant** when the board's en passant square is among the pawn's attacked squares.
 - **Castling** (`castlingMoves`): a castling move is generated only when all of these hold:
   1. The relevant castling right is still set.
   2. The king is on its home square and **not currently in check**.
@@ -212,7 +234,7 @@ The program entry point. It only calls `NeuroChessApp.main`. This indirection ex
 
 The JavaFX `Application`. It builds the window: an 8x8 `GridPane` where each cell is a `StackPane` containing a coloured `Rectangle` (light `#f0d9b5`, dark `#b58863`) and, where applicable, a `Text` node with the Unicode chess glyph for the piece. A status label sits below the board.
 
-*Current limitation:* the pieces shown come from a hard-coded display array, not from `Board`. Connecting the UI to the real `Board`, click handling and legal-move highlighting is planned after the move generator is finished.
+*Current limitation:* the pieces shown come from a hard-coded display array, not from `Board`. Connecting the UI to the real `Board`, click handling and legal-move highlighting is planned after perft validation.
 
 ---
 
@@ -225,12 +247,14 @@ The JavaFX `Application`. It builds the window: an 8x8 `GridPane` where each cel
 | `MoveTest` (3) | Packing and unpacking of fields, promotion and capture flags, castling and en passant flags, UCI output |
 | `AttacksTest` (7) | Knight, king and pawn patterns including edges, rook/bishop/queen counts on an empty board, blocker handling |
 | `MoveGeneratorTest` (9) | 20 moves from the start position for both sides, promotions, en passant, both castles, castling blocked by attacked squares and by check, attack detection |
+| `MakeUnmakeTest` (6) | Double push and en passant square, fullmove and halfmove counters, castling moves the rook and clears rights, en passant removes the captured pawn, promotion capture on a rook square removes the right, and a **make/unmake round trip over every move in five tricky positions** that must restore the exact original FEN |
+| `LegalMoveTest` (5) | 20 legal moves at the start, a king in check must escape, a pinned knight cannot move, fool's mate is checkmate, a stalemate position has no moves and no check, and `generateLegal` leaves the board unchanged |
 
 ---
 
 ## Roadmap (not yet implemented)
 
-- [ ] **4.5** Make/unmake move and legal-move filtering
+- [x] **4.5** Make/unmake move and legal-move filtering
 - [ ] **4.6** Perft tests against known node counts to prove move generation is correct
 - [ ] Connect the JavaFX board to the real `Board` (click-to-move, legal-move highlighting, undo, move list)
 - [ ] Classic engine: negamax, alpha-beta, iterative deepening, quiescence search, transposition table
