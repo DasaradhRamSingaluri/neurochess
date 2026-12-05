@@ -9,6 +9,13 @@ This README documents what exists **today**. Planned work is listed separately a
 
 ---
 
+## Highlights
+
+- Bitboard chess core with full rules: castling, en passant, promotions, check and pins.
+- **Move generation validated with perft**: node counts match the published reference values on the start position (to depth 6) and five standard stress-test positions.
+- About **17 million nodes/second** on the depth-6 start-position perft (single-threaded, measured on the author's laptop; JIT warm-up makes shallow depths look slower).
+- 67 automated JUnit tests.
+
 ## Tech stack
 
 | Area | Tool |
@@ -21,7 +28,7 @@ This README documents what exists **today**. Planned work is listed separately a
 
 ## Current status
 
-| Phase | Description | Status |
+| Step | Description | Status |
 |---|---|---|
 | 1-2 | Architecture decisions, environment setup | Done |
 | 3 | JavaFX shell with a static board | Done |
@@ -30,18 +37,19 @@ This README documents what exists **today**. Planned work is listed separately a
 | 4.3 | `Move` encoding and `Attacks` tables | Done |
 | 4.4 | Pseudo-legal move generation | Done |
 | 4.5 | Make/unmake move and legal-move generation | Done |
-| 4.6 | Perft validation | Next |
+| 4.6 | Perft validation | Done |
+| Next | Connect the JavaFX board to the real `Board` | Next |
 
 ## Project structure
 
 ```
 src/
 ├── main/java/com/neurochess/
-│   ├── core/    Side, PieceType, Square, Board, Move, Attacks, MoveGenerator
+│   ├── core/    Side, PieceType, Square, Board, Move, Attacks, MoveGenerator, Perft
 │   └── ui/      Launcher, NeuroChessApp
 └── test/java/com/neurochess/core/
                  SquareTest, BoardTest, MoveTest, AttacksTest,
-                 MoveGeneratorTest, MakeUnmakeTest, LegalMoveTest
+                 MoveGeneratorTest, MakeUnmakeTest, LegalMoveTest, PerftTest
 ```
 
 The `core` package has no JavaFX dependency, so the chess logic can be tested and reused independently of the UI.
@@ -50,6 +58,7 @@ The `core` package has no JavaFX dependency, so the chess logic can be tested an
 
 - **Run the app:** open the project in IntelliJ IDEA with JDK 25, let Maven finish importing, then run `Launcher.main()`.
 - **Run the tests:** right-click the `src/test/java` folder and choose Run All Tests, or use the Maven tool window (`Lifecycle > test`).
+- **Run the perft benchmark:** run `Perft.main()`. It prints node counts, time and nodes/second for depths 1-6 from the start position. Run it two or three times, because the first run includes JVM warm-up.
 
 ---
 
@@ -222,6 +231,33 @@ Pseudo-legal logic by piece:
   4. The squares between king and rook are empty.
   5. The squares the king passes through and lands on are **not attacked**.
 
+### `Perft`
+
+Performance test ("perft") counts every leaf position reachable in exactly *n* legal moves. Because the correct totals for well-known positions are published, matching them is strong evidence that move generation is right: a single mistake in castling, en passant, promotion or pin handling changes the total.
+
+| Method | Purpose |
+|---|---|
+| `perft(board, depth)` | Returns the number of leaf nodes at the given depth |
+| `divide(board, depth)` | Returns the node count under each legal root move. When a total is wrong, comparing this breakdown against a reference engine such as Stockfish (`go perft N`) pinpoints the faulty move |
+| `main` | Benchmarks the start position for depths 1-6 and prints nodes per second |
+
+Implementation notes:
+
+- It generates pseudo-legal moves, makes each one, keeps it only if the mover's king is safe, recurses, then unmakes it.
+- **No allocation during the search:** one move array per depth is created up front and reused.
+- **Leaf shortcut:** at depth 1 it counts legal moves instead of recursing one level further.
+
+**Measured results (start position):**
+
+| Depth | Nodes | Matches reference |
+|---|---|---|
+| 1 | 20 | Yes |
+| 2 | 400 | Yes |
+| 3 | 8,902 | Yes |
+| 4 | 197,281 | Yes |
+| 5 | 4,865,609 | Yes |
+| 6 | 119,060,324 (about 17 M nodes/s) | Yes |
+
 ---
 
 ## `com.neurochess.ui`
@@ -234,7 +270,7 @@ The program entry point. It only calls `NeuroChessApp.main`. This indirection ex
 
 The JavaFX `Application`. It builds the window: an 8x8 `GridPane` where each cell is a `StackPane` containing a coloured `Rectangle` (light `#f0d9b5`, dark `#b58863`) and, where applicable, a `Text` node with the Unicode chess glyph for the piece. A status label sits below the board.
 
-*Current limitation:* the pieces shown come from a hard-coded display array, not from `Board`. Connecting the UI to the real `Board`, click handling and legal-move highlighting is planned after perft validation.
+*Current limitation:* the pieces shown come from a hard-coded display array, not from `Board`. Connecting the UI to the real `Board` (click-to-move, legal-move highlighting, undo) is the next step.
 
 ---
 
@@ -249,13 +285,14 @@ The JavaFX `Application`. It builds the window: an 8x8 `GridPane` where each cel
 | `MoveGeneratorTest` (9) | 20 moves from the start position for both sides, promotions, en passant, both castles, castling blocked by attacked squares and by check, attack detection |
 | `MakeUnmakeTest` (6) | Double push and en passant square, fullmove and halfmove counters, castling moves the rook and clears rights, en passant removes the captured pawn, promotion capture on a rook square removes the right, and a **make/unmake round trip over every move in five tricky positions** that must restore the exact original FEN |
 | `LegalMoveTest` (5) | 20 legal moves at the start, a king in check must escape, a pinned knight cannot move, fool's mate is checkmate, a stalemate position has no moves and no check, and `generateLegal` leaves the board unchanged |
+| `PerftTest` (26) | Node counts at several depths for the start position and five standard perft stress positions (Kiwipete, plus positions covering endgames, promotions and castling-right edge cases), all matching the published reference values and leaving the board unchanged |
 
 ---
 
 ## Roadmap (not yet implemented)
 
-- [x] **4.5** Make/unmake move and legal-move filtering
-- [ ] **4.6** Perft tests against known node counts to prove move generation is correct
+- [x] Chess core: bitboards, FEN, move generation, make/unmake, legal moves
+- [x] Perft validation against published node counts
 - [ ] Connect the JavaFX board to the real `Board` (click-to-move, legal-move highlighting, undo, move list)
 - [ ] Classic engine: negamax, alpha-beta, iterative deepening, quiescence search, transposition table
 - [ ] Evaluation bar in the UI
