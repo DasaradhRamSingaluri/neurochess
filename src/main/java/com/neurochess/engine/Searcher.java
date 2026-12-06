@@ -3,6 +3,7 @@ package com.neurochess.engine;
 import com.neurochess.core.Board;
 import com.neurochess.core.Move;
 import com.neurochess.core.MoveGenerator;
+import com.neurochess.core.PieceType;
 import com.neurochess.core.Side;
 
 public final class Searcher {
@@ -12,7 +13,18 @@ public final class Searcher {
     private static final int MAX_PLY = 64;
 
     private final int[][] moveBuffers = new int[MAX_PLY][MoveGenerator.MAX_MOVES];
+    private final int[][] scoreBuffers = new int[MAX_PLY][MoveGenerator.MAX_MOVES];
+    private final boolean moveOrdering;
     private long nodes;
+
+    public Searcher() {
+        this(true);
+    }
+
+    /** Pass false to disable move ordering (used to measure how much it helps). */
+    public Searcher(boolean moveOrdering) {
+        this.moveOrdering = moveOrdering;
+    }
 
     public SearchResult search(Board board, int depth) {
         if (depth < 1 || depth >= MAX_PLY) {
@@ -20,13 +32,16 @@ public final class Searcher {
         }
         nodes = 0;
         int[] moves = moveBuffers[0];
+        int[] scores = scoreBuffers[0];
         int count = MoveGenerator.generate(board, moves);
+        if (moveOrdering) scoreMoves(board, moves, scores, count);
         Side us = board.sideToMove();
 
         int bestMove = NO_MOVE;
         int bestScore = -INF;
         int alpha = -INF;
         for (int i = 0; i < count; i++) {
+            if (moveOrdering) pickBest(moves, scores, i, count);
             board.makeMove(moves[i]);
             if (board.isInCheck(us)) {
                 board.unmakeMove(moves[i]);
@@ -53,11 +68,14 @@ public final class Searcher {
         if (depth == 0) return Evaluator.evaluate(board);
 
         int[] moves = moveBuffers[ply];
+        int[] scores = scoreBuffers[ply];
         int count = MoveGenerator.generate(board, moves);
+        if (moveOrdering) scoreMoves(board, moves, scores, count);
         Side us = board.sideToMove();
         boolean anyLegal = false;
 
         for (int i = 0; i < count; i++) {
+            if (moveOrdering) pickBest(moves, scores, i, count);
             board.makeMove(moves[i]);
             if (board.isInCheck(us)) {
                 board.unmakeMove(moves[i]);
@@ -76,16 +94,60 @@ public final class Searcher {
         return alpha;
     }
 
-    /** Baseline benchmark: run from IntelliJ's green arrow. */
-    public static void main(String[] args) {
-        Searcher searcher = new Searcher();
-        Board board = Board.startPosition();
-        for (int depth = 1; depth <= 5; depth++) {
-            long start = System.nanoTime();
-            SearchResult r = searcher.search(board, depth);
-            double ms = (System.nanoTime() - start) / 1e6;
-            System.out.printf("depth %d: best %s score %d nodes %,d time %.0f ms%n",
-                    depth, Move.toUci(r.bestMove()), r.score(), r.nodes(), ms);
+    // ---------- move ordering ----------
+
+    private static void scoreMoves(Board board, int[] moves, int[] scores, int count) {
+        for (int i = 0; i < count; i++) {
+            scores[i] = moveScore(board, moves[i]);
         }
+    }
+
+    /** Promotions first, then captures by MVV-LVA, then quiet moves. */
+    private static int moveScore(Board board, int move) {
+        int score = 0;
+        if (Move.isPromotion(move)) {
+            score += 1500 + 10 * Move.promotionType(move).ordinal();
+        }
+        if (Move.isCapture(move)) {
+            int victim = Move.isEnPassant(move)
+                    ? PieceType.PAWN.ordinal()
+                    : board.pieceTypeAt(Move.to(move));
+            int attacker = board.pieceTypeAt(Move.from(move));
+            score += 1000 + 10 * victim - attacker;
+        }
+        return score;
+    }
+
+    /** Selection step: moves the best remaining move into position `start`. */
+    private static void pickBest(int[] moves, int[] scores, int start, int count) {
+        int best = start;
+        for (int j = start + 1; j < count; j++) {
+            if (scores[j] > scores[best]) best = j;
+        }
+        if (best != start) {
+            int m = moves[start];
+            moves[start] = moves[best];
+            moves[best] = m;
+            int s = scores[start];
+            scores[start] = scores[best];
+            scores[best] = s;
+        }
+    }
+
+    /** Compares unordered and ordered search on the start position. */
+    public static void main(String[] args) {
+        Board board = Board.startPosition();
+        for (int depth = 1; depth <= 6; depth++) {
+            report("plain  ", new Searcher(false), board, depth);
+            report("ordered", new Searcher(true), board, depth);
+        }
+    }
+
+    private static void report(String label, Searcher searcher, Board board, int depth) {
+        long start = System.nanoTime();
+        SearchResult r = searcher.search(board, depth);
+        double ms = (System.nanoTime() - start) / 1e6;
+        System.out.printf("%s depth %d: best %s score %d nodes %,d time %.0f ms%n",
+                label, depth, Move.toUci(r.bestMove()), r.score(), r.nodes(), ms);
     }
 }

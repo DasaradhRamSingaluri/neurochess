@@ -11,6 +11,16 @@ import static org.junit.jupiter.api.Assertions.*;
 class SearcherTest {
 
     @Test
+    void moveOrderingReducesNodesWithoutChangingScore() {
+        String fen = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
+        SearchResult plain = new Searcher(false).search(Board.fromFen(fen), 4);
+        SearchResult ordered = new Searcher(true).search(Board.fromFen(fen), 4);
+        assertEquals(plain.score(), ordered.score());
+        assertTrue(ordered.nodes() < plain.nodes(),
+                "ordered " + ordered.nodes() + " vs plain " + plain.nodes());
+    }
+
+    @Test
     void findsMateInOne() {
         Board board = Board.fromFen("6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1");
         SearchResult r = new Searcher().search(board, 2);

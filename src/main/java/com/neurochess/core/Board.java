@@ -177,6 +177,12 @@ public final class Board {
         return Long.numberOfTrailingZeros(pieces(side, PieceType.KING));
     }
 
+    /** Piece type index on `sq` for either side, or -1 if the square is empty. */
+    public int pieceTypeAt(int sq) {
+        int white = pieceTypeAt(Side.WHITE, sq);
+        return white >= 0 ? white : pieceTypeAt(Side.BLACK, sq);
+    }
+
     /** Index of the piece type of `side` standing on `sq`, or -1 if none. */
     private int pieceTypeAt(Side side, int sq) {
         long mask = 1L << sq;
