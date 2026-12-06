@@ -15,7 +15,8 @@ This README documents what exists **today**. Planned work is listed separately a
 - **Move generation validated with perft**: node counts match the published reference values on the start position (to depth 6) and five standard stress-test positions.
 - About **17 million nodes/second** on the depth-6 start-position perft (single-threaded, measured on the author's laptop; JIT warm-up makes shallow depths look slower).
 - **Playable JavaFX app** (human vs human for now): click-to-move, legal-move hints, check and last-move highlighting, promotion dialog, undo, move list, and checkmate/stalemate/fifty-move detection.
-- 67 automated JUnit tests.
+- **Classic engine foundations:** material + piece-square evaluation and negamax with alpha-beta pruning, verified against an unpruned minimax reference. **MVV-LVA move ordering cuts search nodes by about 35%** at depths 5-6 without changing the result.
+- 82 automated JUnit tests.
 
 ## Tech stack
 
@@ -33,14 +34,11 @@ This README documents what exists **today**. Planned work is listed separately a
 |---|---|---|
 | 1-2 | Architecture decisions, environment setup | Done |
 | 3 | JavaFX shell with a static board | Done |
-| 4.1 | `Side`, `PieceType`, `Square` | Done |
-| 4.2 | Bitboard `Board` with FEN load/save | Done |
-| 4.3 | `Move` encoding and `Attacks` tables | Done |
-| 4.4 | Pseudo-legal move generation | Done |
-| 4.5 | Make/unmake move and legal-move generation | Done |
-| 4.6 | Perft validation | Done |
+| 4.1-4.6 | Chess core: types, bitboard `Board` and FEN, `Move`, `Attacks`, move generation, make/unmake, legal moves, perft | Done |
 | UI | JavaFX board connected to the real `Board` (human vs human) | Done |
-| Next | Classic engine: evaluation and search | Next |
+| Engine 1 | `Evaluator` and negamax alpha-beta `Searcher` | Done |
+| Engine 2 | MVV-LVA move ordering | Done |
+| Next | Iterative deepening and time control, then quiescence search | Next |
 
 ## Project structure
 
@@ -48,19 +46,22 @@ This README documents what exists **today**. Planned work is listed separately a
 src/
 ├── main/java/com/neurochess/
 │   ├── core/    Side, PieceType, Square, Board, Move, Attacks, MoveGenerator, Perft
+│   ├── engine/  Evaluator, Searcher, SearchResult
 │   └── ui/      Launcher, NeuroChessApp
-└── test/java/com/neurochess/core/
-                 SquareTest, BoardTest, MoveTest, AttacksTest,
-                 MoveGeneratorTest, MakeUnmakeTest, LegalMoveTest, PerftTest
+└── test/java/com/neurochess/
+    ├── core/    SquareTest, BoardTest, MoveTest, AttacksTest,
+    │            MoveGeneratorTest, MakeUnmakeTest, LegalMoveTest, PerftTest
+    └── engine/  EvaluatorTest, SearcherTest
 ```
 
-The `core` package has no JavaFX dependency, so the chess logic can be tested and reused independently of the UI.
+The `core` and `engine` packages have no JavaFX dependency, so the chess logic and search can be tested and reused independently of the UI.
 
 ## Running the project
 
 - **Run the app:** open the project in IntelliJ IDEA with JDK 25, let Maven finish importing, then run `Launcher.main()`.
 - **Run the tests:** right-click the `src/test/java` folder and choose Run All Tests, or use the Maven tool window (`Lifecycle > test`).
 - **Run the perft benchmark:** run `Perft.main()`. It prints node counts, time and nodes/second for depths 1-6 from the start position. Run it two or three times, because the first run includes JVM warm-up.
+- **Run the search benchmark:** run `Searcher.main()`. It searches the start position to depth 6 with and without move ordering and prints the node counts side by side.
 
 ---
 
@@ -102,6 +103,7 @@ A **pseudo-legal** move obeys how the piece moves but may leave the mover's own 
 
 - `MoveGenerator.generate` produces pseudo-legal moves (fast, used as the first stage).
 - `MoveGenerator.generateLegal` filters them by making each move, checking whether the mover's king is attacked, and unmaking it.
+- `Perft` and `Searcher` use the pseudo-legal generator and do the same make / check / unmake filtering inline, which avoids building a second move list.
 
 ---
 
@@ -151,6 +153,7 @@ The position. Piece placement is stored as **12 bitboards**: `long[2][6]`, index
 | `pieces(side, type)` | The bitboard for one piece type of one side |
 | `occupancy(side)` / `occupancy()` | All squares occupied by one side / by both |
 | `pieceCharAt(sq)` | `'P'`, `'n'`, etc. (uppercase = white), or `'.'` if empty |
+| `pieceTypeAt(sq)` | Piece type index (0-5) on a square for either side, or -1 if empty. Used by move ordering to find the victim and attacker of a capture |
 | `kingSquare(side)` | The king's square, found with `numberOfTrailingZeros` |
 | `toString()` | ASCII board for debugging |
 
@@ -167,7 +170,7 @@ If any intersection is non-empty, the square is attacked. `isInCheck(side)` appl
 
 **Making and unmaking moves**
 
-`makeMove(int move)` applies a move in place, and `unmakeMove(int move)` reverses it exactly. This is much faster than copying the board, which matters because search will do it millions of times.
+`makeMove(int move)` applies a move in place, and `unmakeMove(int move)` reverses it exactly. This is much faster than copying the board, which matters because search does it millions of times.
 
 `makeMove` steps:
 
@@ -262,6 +265,63 @@ Implementation notes:
 
 ---
 
+## `com.neurochess.engine`
+
+### `Evaluator`
+
+A static evaluation function that scores a position in **centipawns** (100 = one pawn). The score is **relative to the side to move**: positive means the side to move is better, which is what negamax search expects.
+
+The score is the White total minus the Black total, then negated if Black is to move. Each side's total sums, for every piece, its **material value** and a **piece-square bonus**:
+
+- **Material:** pawn 100, knight 320, bishop 330, rook 500, queen 900. The king has no material value, since both sides always have one.
+- **Piece-square tables** reward good placement: knights and bishops toward the centre, rooks on the seventh rank and open files, pawns advancing in the centre, and the king tucked away behind pawns in the middlegame. The tables follow the widely used "Simplified Evaluation Function" values from the Chess Programming Wiki.
+- **Table indexing:** the tables are written from White's point of view with rank 8 on the top row. A white piece on square `sq` reads `table[sq ^ 56]` (flipping the rank), while a black piece reads `table[sq]`, which is the same table seen from Black's side. This makes the evaluation perfectly **colour-symmetric**.
+- **Endgame king table:** when the combined non-pawn material of both sides is 2600 or less, the king switches from the "stay safe" table to a table that pulls it toward the centre. This is a simple threshold, and a smoother "tapered" evaluation is a possible later improvement.
+
+### `SearchResult`
+
+A small immutable record returned by every search: `bestMove` (0 means no legal move), `score` in centipawns from the side to move's view, `nodes` searched, and `depth`.
+
+### `Searcher`
+
+**Negamax with alpha-beta pruning.** Negamax is minimax written so that both sides maximise: a position's value for one side is the negative of its value for the other. Alpha-beta pruning skips branches that provably cannot change the result.
+
+How the search works:
+
+1. **Root** (`search`): generates pseudo-legal moves, makes each one, discards any that leave the mover's king in check, and searches the rest to the requested depth. It tracks the best move and a rising alpha bound.
+2. **Interior nodes** (`negamax`): the same loop, with a window `(alpha, beta)`. If a move scores at least `beta`, the opponent would never allow this position, so the remaining moves are skipped (a **beta cutoff**).
+3. **Terminal scores:** no legal moves means checkmate or stalemate. Checkmate scores `-MATE + ply`, so a quicker mate scores better than a slower one (`MATE = 100,000`). Stalemate and the fifty-move rule score 0. At depth 0 the position is scored by `Evaluator`.
+4. **No allocation during search:** one move array and one score array per ply are created once and reused.
+
+A mate in one is visible from depth 2, because the search must reach the node where the opponent has no legal move.
+
+**Move ordering (MVV-LVA).** Alpha-beta prunes most when it examines the best move first, so moves are sorted by a cheap score before searching:
+
+- Promotions come first (queen promotion highest).
+- Captures come next, ranked by **most valuable victim, least valuable attacker**: score `1000 + 10 * victim - attacker`, so pawn takes queen is tried before queen takes pawn. En passant counts the victim as a pawn.
+- Quiet moves keep their generated order.
+
+`pickBest` does a lazy selection sort: it only pulls out the next best move when the loop needs it, so a node that cuts off early never pays for sorting the rest of the list.
+
+Ordering changes only the **speed**, never the result. The constructor `new Searcher(false)` turns ordering off so the effect can be measured, and a test asserts that both modes return the same score.
+
+**Measured effect (start position):**
+
+| Depth | Nodes without ordering | Nodes with ordering | Reduction | Time (without / with) |
+|---|---|---|---|---|
+| 5 | 407,992 | 261,473 | about 36% | 158 ms / 69 ms |
+| 6 | 3,572,068 | 2,322,399 | about 35% | 637 ms / 378 ms |
+
+The gain is modest here because the starting position contains no captures to put first. Other techniques planned below should help more.
+
+**Known limitations:**
+
+- **Horizon effect:** with no quiescence search yet, the search stops at a fixed depth even in the middle of a capture sequence, so the score can swing between odd and even depths.
+- No time control yet (the search is fixed-depth).
+- No repetition detection, so the engine can walk into repeating positions.
+
+---
+
 ## `com.neurochess.ui`
 
 ### `Launcher`
@@ -291,11 +351,13 @@ The JavaFX `Application`. It owns a real `Board` and plays human-vs-human games.
 
 **Game-end detection** is derived from the legal-move list: no legal moves means checkmate if the side to move is in check, otherwise stalemate. A halfmove clock of 100 or more shows a fifty-move draw. Clicks on the board are ignored once the game is over, but Undo still works.
 
-**Known gaps (not yet implemented):** no board flipping or coordinate labels, no draw by repetition or insufficient material, and the move list shows coordinate notation like `e2e4` instead of standard notation like `e4`. There is no engine opponent yet, and the UI has no automated tests; its behaviour was verified by playing scripted checks (fool's mate, castling, en passant, undo).
+**Known gaps (not yet implemented):** no engine opponent yet (the engine is not connected to the UI), no board flipping or coordinate labels, no draw by repetition or insufficient material, and the move list shows coordinate notation like `e2e4` instead of standard notation like `e4`. The UI has no automated tests; its behaviour was verified by playing scripted checks (fool's mate, castling, en passant, undo).
 
 ---
 
-## Tests (`src/test/java/com/neurochess/core`)
+## Tests
+
+### `src/test/java/com/neurochess/core`
 
 | Test class | What it verifies |
 |---|---|
@@ -306,7 +368,14 @@ The JavaFX `Application`. It owns a real `Board` and plays human-vs-human games.
 | `MoveGeneratorTest` (9) | 20 moves from the start position for both sides, promotions, en passant, both castles, castling blocked by attacked squares and by check, attack detection |
 | `MakeUnmakeTest` (6) | Double push and en passant square, fullmove and halfmove counters, castling moves the rook and clears rights, en passant removes the captured pawn, promotion capture on a rook square removes the right, and a **make/unmake round trip over every move in five tricky positions** that must restore the exact original FEN |
 | `LegalMoveTest` (5) | 20 legal moves at the start, a king in check must escape, a pinned knight cannot move, fool's mate is checkmate, a stalemate position has no moves and no check, and `generateLegal` leaves the board unchanged |
-| `PerftTest` (26) | Node counts at several depths for the start position and five standard perft stress positions (Kiwipete, plus positions covering endgames, promotions and castling-right edge cases), all matching the published reference values and leaving the board unchanged |
+| `PerftTest` (26) | Node counts at several depths for the start position and five standard perft stress positions, all matching the published reference values and leaving the board unchanged |
+
+### `src/test/java/com/neurochess/engine`
+
+| Test class | What it verifies |
+|---|---|
+| `EvaluatorTest` (4) | The start position scores 0, scores flip sign with the side to move, a centralised knight beats a cornered one, and **mirrored positions (colours and ranks flipped) score identically** across six positions |
+| `SearcherTest` (11) | Finds mate in one (and scores it as `MATE - 1`), captures a free queen, reports checkmate and stalemate correctly when there is no move, leaves the board unchanged, **matches a plain unpruned minimax reference on five positions** (which proves the pruning is correct), and move ordering reduces nodes without changing the score |
 
 ---
 
@@ -315,8 +384,12 @@ The JavaFX `Application`. It owns a real `Board` and plays human-vs-human games.
 - [x] Chess core: bitboards, FEN, move generation, make/unmake, legal moves
 - [x] Perft validation against published node counts
 - [x] Connect the JavaFX board to the real `Board` (click-to-move, legal-move highlighting, undo, move list)
-- [ ] Classic engine: material and piece-square evaluation, negamax, alpha-beta, iterative deepening, quiescence search, transposition table
-- [ ] Human vs engine play and an evaluation bar in the UI
+- [x] Classic engine: material and piece-square evaluation, negamax with alpha-beta pruning
+- [x] MVV-LVA move ordering
+- [ ] Iterative deepening and time control (search by time instead of fixed depth, cancellable)
+- [ ] Quiescence search (fixes the horizon effect)
+- [ ] Zobrist hashing and a transposition table
+- [ ] Human vs engine play and an evaluation bar in the UI (search on a background thread)
 - [ ] Python training pipeline and CNN evaluator (PyTorch, Kaggle GPU)
 - [ ] ONNX export and Java integration for NeuroChess Neural mode
 - [ ] UI polish: board flipping, coordinate labels, standard move notation, repetition and insufficient-material draws
