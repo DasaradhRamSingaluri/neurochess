@@ -19,6 +19,7 @@ public final class Searcher {
 
     private long nodes;
     private long deadline = Long.MAX_VALUE;
+    private boolean checkTime;                     // false for depth 1 so it always completes
     private boolean stopped;                       // only touched by the searching thread
     private volatile boolean stopRequested;        // set from another thread via stop()
 
@@ -31,7 +32,7 @@ public final class Searcher {
         this.moveOrdering = moveOrdering;
     }
 
-    /** Asks a running search to finish as soon as possible. Safe to call from another thread. */
+    /** Asks a running timed search to finish as soon as possible. Safe to call from another thread. */
     public void stop() {
         stopRequested = true;
     }
@@ -42,6 +43,7 @@ public final class Searcher {
         nodes = 0;
         stopped = false;
         stopRequested = false;
+        checkTime = false;
         deadline = Long.MAX_VALUE;
         return searchRoot(board, depth, NO_MOVE);
     }
@@ -61,6 +63,7 @@ public final class Searcher {
         SearchResult best = null;
         int priorityMove = NO_MOVE;
         for (int depth = 1; depth <= maxDepth; depth++) {
+            checkTime = depth > 1;
             SearchResult result = searchRoot(board, depth, priorityMove);
             if (stopped) break;                         // discard the unfinished iteration
             best = result;
@@ -119,7 +122,8 @@ public final class Searcher {
 
     private int negamax(Board board, int depth, int ply, int alpha, int beta) {
         nodes++;
-        if ((nodes & 1023) == 0 && (stopRequested || System.nanoTime() >= deadline)) {
+        if (checkTime && (nodes & 1023) == 0
+                && (stopRequested || System.nanoTime() >= deadline)) {
             stopped = true;
         }
         if (stopped) return 0;
