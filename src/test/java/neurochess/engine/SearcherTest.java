@@ -10,6 +10,70 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SearcherTest {
 
+
+    private static final String KIWIPETE =
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
+
+    private static boolean isLegal(Board board, int move) {
+        int[] moves = new int[MoveGenerator.MAX_MOVES];
+        int n = MoveGenerator.generateLegal(board, moves);
+        for (int i = 0; i < n; i++) {
+            if (moves[i] == move) return true;
+        }
+        return false;
+    }
+
+    @Test
+    void timedSearchRespectsTimeAndReturnsLegalMove() {
+        Board board = Board.fromFen(KIWIPETE);
+        long start = System.nanoTime();
+        SearchResult r = new Searcher().searchTimed(board, 40, 200);
+        long ms = (System.nanoTime() - start) / 1_000_000;
+        assertTrue(r.depth() >= 1);
+        assertTrue(isLegal(board, r.bestMove()));
+        assertEquals(KIWIPETE, board.toFen());
+        assertTrue(ms < 2_000, "took " + ms + " ms");
+    }
+
+    @Test
+    void timedSearchStopsEarlyOnForcedMate() {
+        Board board = Board.fromFen("6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1");
+        long start = System.nanoTime();
+        SearchResult r = new Searcher().searchTimed(board, 30, 5_000);
+        long ms = (System.nanoTime() - start) / 1_000_000;
+        assertEquals("a1a8", Move.toUci(r.bestMove()));
+        assertEquals(Searcher.MATE - 1, r.score());
+        assertTrue(ms < 1_000, "took " + ms + " ms");
+    }
+
+    @Test
+    void iterativeDeepeningMatchesFixedDepthScore() {
+        SearchResult fixed = new Searcher().search(Board.fromFen(KIWIPETE), 4);
+        SearchResult timed = new Searcher().searchTimed(Board.fromFen(KIWIPETE), 4, 60_000);
+        assertEquals(4, timed.depth());
+        assertEquals(fixed.score(), timed.score());
+    }
+
+    @Test
+    void stopCancelsALongSearchButStillReturnsAMove() {
+        Searcher searcher = new Searcher();
+        Board board = Board.startPosition();
+        Thread stopper = new Thread(() -> {
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException ignored) {
+            }
+            searcher.stop();
+        });
+        stopper.start();
+        long start = System.nanoTime();
+        SearchResult r = searcher.searchTimed(board, 60, 60_000);
+        long ms = (System.nanoTime() - start) / 1_000_000;
+        assertNotEquals(Searcher.NO_MOVE, r.bestMove());
+        assertTrue(ms < 5_000, "took " + ms + " ms");
+    }
+
+
     @Test
     void moveOrderingReducesNodesWithoutChangingScore() {
         String fen = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";

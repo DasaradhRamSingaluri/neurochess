@@ -11,11 +11,16 @@ public final class Searcher {
     public static final int INF = 1_000_000;
     public static final int NO_MOVE = 0;
     private static final int MAX_PLY = 64;
+    private static final int PRIORITY_SCORE = 2_000_000;
 
     private final int[][] moveBuffers = new int[MAX_PLY][MoveGenerator.MAX_MOVES];
     private final int[][] scoreBuffers = new int[MAX_PLY][MoveGenerator.MAX_MOVES];
     private final boolean moveOrdering;
+
     private long nodes;
+    private long deadline = Long.MAX_VALUE;
+    private boolean stopped;                       // only touched by the searching thread
+    private volatile boolean stopRequested;        // set from another thread via stop()
 
     public Searcher() {
         this(true);
@@ -26,15 +31,62 @@ public final class Searcher {
         this.moveOrdering = moveOrdering;
     }
 
+    /** Asks a running search to finish as soon as possible. Safe to call from another thread. */
+    public void stop() {
+        stopRequested = true;
+    }
+
+    /** Fixed-depth search with no time limit. */
     public SearchResult search(Board board, int depth) {
+        checkDepth(depth);
+        nodes = 0;
+        stopped = false;
+        stopRequested = false;
+        deadline = Long.MAX_VALUE;
+        return searchRoot(board, depth, NO_MOVE);
+    }
+
+    /**
+     * Iterative deepening: searches depth 1, 2, 3, ... until maxDepth, the time limit, stop(),
+     * or a forced mate. Returns the result of the last COMPLETED depth. Depth 1 always completes,
+     * so a legal move is always returned when one exists.
+     */
+    public SearchResult searchTimed(Board board, int maxDepth, long timeLimitMillis) {
+        checkDepth(maxDepth);
+        nodes = 0;
+        stopped = false;
+        stopRequested = false;
+        deadline = System.nanoTime() + timeLimitMillis * 1_000_000L;
+
+        SearchResult best = null;
+        int priorityMove = NO_MOVE;
+        for (int depth = 1; depth <= maxDepth; depth++) {
+            SearchResult result = searchRoot(board, depth, priorityMove);
+            if (stopped) break;                         // discard the unfinished iteration
+            best = result;
+            priorityMove = result.bestMove();
+            if (result.bestMove() == NO_MOVE) break;    // checkmate or stalemate
+            if (Math.abs(result.score()) >= MATE - MAX_PLY) break;   // forced mate found
+        }
+        return new SearchResult(best.bestMove(), best.score(), nodes, best.depth());
+    }
+
+    private static void checkDepth(int depth) {
         if (depth < 1 || depth >= MAX_PLY) {
             throw new IllegalArgumentException("depth must be between 1 and " + (MAX_PLY - 1));
         }
-        nodes = 0;
+    }
+
+    private SearchResult searchRoot(Board board, int depth, int priorityMove) {
         int[] moves = moveBuffers[0];
         int[] scores = scoreBuffers[0];
         int count = MoveGenerator.generate(board, moves);
-        if (moveOrdering) scoreMoves(board, moves, scores, count);
+        if (moveOrdering) {
+            scoreMoves(board, moves, scores, count);
+            for (int i = 0; i < count; i++) {
+                if (moves[i] == priorityMove) scores[i] = PRIORITY_SCORE;
+            }
+        }
         Side us = board.sideToMove();
 
         int bestMove = NO_MOVE;
@@ -49,6 +101,9 @@ public final class Searcher {
             }
             int score = -negamax(board, depth - 1, 1, -INF, -alpha);
             board.unmakeMove(moves[i]);
+            if (stopped) {
+                return new SearchResult(bestMove, bestScore, nodes, depth);   // caller discards it
+            }
             if (score > bestScore) {
                 bestScore = score;
                 bestMove = moves[i];
@@ -64,6 +119,10 @@ public final class Searcher {
 
     private int negamax(Board board, int depth, int ply, int alpha, int beta) {
         nodes++;
+        if ((nodes & 1023) == 0 && (stopRequested || System.nanoTime() >= deadline)) {
+            stopped = true;
+        }
+        if (stopped) return 0;
         if (board.halfmoveClock() >= 100) return 0;      // fifty-move draw
         if (depth == 0) return Evaluator.evaluate(board);
 
@@ -84,6 +143,7 @@ public final class Searcher {
             anyLegal = true;
             int score = -negamax(board, depth - 1, ply + 1, -beta, -alpha);
             board.unmakeMove(moves[i]);
+            if (stopped) return 0;
             if (score >= beta) return beta;               // cutoff: opponent will avoid this line
             if (score > alpha) alpha = score;
         }
@@ -134,12 +194,21 @@ public final class Searcher {
         }
     }
 
-    /** Compares unordered and ordered search on the start position. */
+    // ---------- benchmark ----------
+
     public static void main(String[] args) {
         Board board = Board.startPosition();
         for (int depth = 1; depth <= 6; depth++) {
             report("plain  ", new Searcher(false), board, depth);
             report("ordered", new Searcher(true), board, depth);
+        }
+        for (long ms : new long[] {100, 1000, 3000}) {
+            long start = System.nanoTime();
+            SearchResult r = new Searcher().searchTimed(board, MAX_PLY - 1, ms);
+            double elapsed = (System.nanoTime() - start) / 1e6;
+            System.out.printf("timed %d ms: depth %d, best %s, score %d, nodes %,d, %.0f ms, %.2f M nodes/s%n",
+                    ms, r.depth(), Move.toUci(r.bestMove()), r.score(), r.nodes(),
+                    elapsed, r.nodes() / (elapsed / 1000.0) / 1e6);
         }
     }
 
