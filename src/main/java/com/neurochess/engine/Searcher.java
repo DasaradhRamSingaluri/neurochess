@@ -16,10 +16,13 @@ public final class Searcher {
     /** Buffer size: nominal depth plus room for quiescence capture chains. */
     private static final int BUFFER_PLY = 128;
     private static final int PRIORITY_SCORE = 2_000_000;
+    private static final int TT_MOVE_SCORE = 3_000_000;
+    private static final int DEFAULT_TT_BITS = 20;
 
     private final int[][] moveBuffers = new int[BUFFER_PLY][MoveGenerator.MAX_MOVES];
     private final int[][] scoreBuffers = new int[BUFFER_PLY][MoveGenerator.MAX_MOVES];
     private final boolean moveOrdering;
+    private final TranspositionTable tt;           // null when disabled
 
     private long nodes;
     private long deadline = Long.MAX_VALUE;
@@ -28,17 +31,28 @@ public final class Searcher {
     private volatile boolean stopRequested;        // set from another thread via stop()
 
     public Searcher() {
-        this(true);
+        this(true, DEFAULT_TT_BITS);
     }
 
     /** Pass false to disable move ordering (used to measure how much it helps). */
     public Searcher(boolean moveOrdering) {
+        this(moveOrdering, DEFAULT_TT_BITS);
+    }
+
+    /** ttBits is the log2 of the table size; 0 or less disables the transposition table. */
+    public Searcher(boolean moveOrdering, int ttBits) {
         this.moveOrdering = moveOrdering;
+        this.tt = ttBits > 0 ? new TranspositionTable(ttBits) : null;
     }
 
     /** Asks a running timed search to finish as soon as possible. Safe to call from another thread. */
     public void stop() {
         stopRequested = true;
+    }
+
+    /** Forgets everything the transposition table knows (use when a new game starts). */
+    public void clearTranspositionTable() {
+        if (tt != null) tt.clear();
     }
 
     /** Fixed-depth search with no time limit. */
@@ -49,6 +63,7 @@ public final class Searcher {
         stopRequested = false;
         checkTime = false;
         deadline = Long.MAX_VALUE;
+        if (tt != null) tt.newSearch();
         return searchRoot(board, depth, NO_MOVE);
     }
 
@@ -63,6 +78,7 @@ public final class Searcher {
         stopped = false;
         stopRequested = false;
         deadline = System.nanoTime() + timeLimitMillis * 1_000_000L;
+        if (tt != null) tt.newSearch();
 
         SearchResult best = null;
         int priorityMove = NO_MOVE;
@@ -132,30 +148,78 @@ public final class Searcher {
         if (timeIsUp()) stopped = true;
         if (stopped) return 0;
 
+        final int originalAlpha = alpha;
+        final long key = board.hash();
+
+        // Transposition table: reuse a result searched at least as deeply, and remember its best move.
+        int ttMove = NO_MOVE;
+        if (tt != null) {
+            int slot = tt.probe(key);
+            if (slot >= 0) {
+                ttMove = tt.move(slot);
+                if (tt.depth(slot) >= depth) {
+                    int stored = TranspositionTable.fromTable(tt.score(slot), ply);
+                    int flag = tt.flag(slot);
+                    if (flag == TranspositionTable.EXACT) {
+                        return Math.max(alpha, Math.min(beta, stored));
+                    }
+                    if (flag == TranspositionTable.LOWER && stored >= beta) return beta;
+                    if (flag == TranspositionTable.UPPER && stored <= alpha) return alpha;
+                }
+            }
+        }
+
         int[] moves = moveBuffers[ply];
         int[] scores = scoreBuffers[ply];
         int count = MoveGenerator.generate(board, moves);
-        if (moveOrdering) scoreMoves(board, moves, scores, count);
+        if (moveOrdering) {
+            scoreMoves(board, moves, scores, count);
+            if (ttMove != NO_MOVE) {
+                for (int i = 0; i < count; i++) {
+                    if (moves[i] == ttMove) {
+                        scores[i] = TT_MOVE_SCORE;
+                        break;
+                    }
+                }
+            }
+        }
+
         Side us = board.sideToMove();
         boolean anyLegal = false;
+        int bestMove = NO_MOVE;
 
         for (int i = 0; i < count; i++) {
             if (moveOrdering) pickBest(moves, scores, i, count);
-            board.makeMove(moves[i]);
+            int move = moves[i];
+            board.makeMove(move);
             if (board.isInCheck(us)) {
-                board.unmakeMove(moves[i]);
+                board.unmakeMove(move);
                 continue;
             }
             anyLegal = true;
             int score = -negamax(board, depth - 1, ply + 1, -beta, -alpha);
-            board.unmakeMove(moves[i]);
+            board.unmakeMove(move);
             if (stopped) return 0;
-            if (score >= beta) return beta;               // cutoff: opponent will avoid this line
-            if (score > alpha) alpha = score;
+            if (score >= beta) {                          // cutoff: opponent will avoid this line
+                if (tt != null) {
+                    tt.store(key, depth, TranspositionTable.toTable(beta, ply),
+                            TranspositionTable.LOWER, move);
+                }
+                return beta;
+            }
+            if (score > alpha) {
+                alpha = score;
+                bestMove = move;
+            }
         }
 
         if (!anyLegal) {
             return board.isInCheck(us) ? -MATE + ply : 0; // checkmate (sooner is worse) or stalemate
+        }
+
+        if (tt != null) {
+            int flag = alpha > originalAlpha ? TranspositionTable.EXACT : TranspositionTable.UPPER;
+            tt.store(key, depth, TranspositionTable.toTable(alpha, ply), flag, bestMove);
         }
         return alpha;
     }
@@ -257,8 +321,9 @@ public final class Searcher {
     public static void main(String[] args) {
         Board board = Board.startPosition();
         for (int depth = 1; depth <= 6; depth++) {
-            report("plain  ", new Searcher(false), board, depth);
-            report("ordered", new Searcher(true), board, depth);
+            report("plain       ", new Searcher(false, 0), board, depth);
+            report("ordered     ", new Searcher(true, 0), board, depth);
+            report("ordered + TT", new Searcher(true, 20), board, depth);
         }
         for (long ms : new long[] {100, 1000, 3000}) {
             long start = System.nanoTime();

@@ -116,8 +116,8 @@ class SearcherTest {
 
     @Test
     void moveOrderingReducesNodesWithoutChangingScore() {
-        SearchResult plain = new Searcher(false).search(Board.startPosition(), 5);
-        SearchResult ordered = new Searcher(true).search(Board.startPosition(), 5);
+        SearchResult plain = new Searcher(false, 0).search(Board.startPosition(), 5);
+        SearchResult ordered = new Searcher(true, 0).search(Board.startPosition(), 5);
         assertEquals(plain.score(), ordered.score());
         assertTrue(ordered.nodes() < plain.nodes(),
                 "ordered " + ordered.nodes() + " vs plain " + plain.nodes());
@@ -253,5 +253,37 @@ class SearcherTest {
             if (score > alpha) alpha = score;
         }
         return alpha;
+
+    }
+
+    // ---------- transposition table ----------
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 | 4",
+            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1 | 4",
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1 | 3"
+    })
+    void transpositionTableDoesNotChangeTheScore(String fen, int depth) {
+        SearchResult without = new Searcher(true, 0).search(Board.fromFen(fen), depth);
+        SearchResult with = new Searcher(true, 16).search(Board.fromFen(fen), depth);
+        assertEquals(without.score(), with.score());
+    }
+
+    @Test
+    void transpositionTableReducesNodes() {
+        SearchResult without = new Searcher(true, 0).search(Board.startPosition(), 5);
+        SearchResult with = new Searcher(true, 18).search(Board.startPosition(), 5);
+        assertTrue(with.nodes() < without.nodes(),
+                "with table " + with.nodes() + " vs without " + without.nodes());
+    }
+
+    @Test
+    void warmTableGivesTheSameScoreWithFewerNodes() {
+        Searcher searcher = new Searcher(true, 18);
+        SearchResult first = searcher.search(Board.startPosition(), 4);
+        SearchResult second = searcher.search(Board.startPosition(), 4);
+        assertEquals(first.score(), second.score());
+        assertTrue(second.nodes() < first.nodes());
     }
 }
