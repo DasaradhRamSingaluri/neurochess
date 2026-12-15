@@ -15,8 +15,8 @@ This README documents what exists **today**. Planned work is listed separately a
 - **Move generation validated with perft**: node counts match the published reference values on the start position (to depth 6) and five standard stress-test positions.
 - About **17 million nodes/second** on the depth-6 start-position perft (single-threaded, measured on the author's laptop; JIT warm-up makes shallow depths look slower).
 - **Playable JavaFX app** (human vs human for now): click-to-move, legal-move hints, check and last-move highlighting, promotion dialog, undo, move list, and checkmate/stalemate/fifty-move detection.
-- **Classic engine foundations:** material + piece-square evaluation and negamax with alpha-beta pruning, verified against an unpruned minimax reference. **MVV-LVA move ordering cuts search nodes by about 35%** at depths 5-6 without changing the result.
-- 82 automated JUnit tests.
+- **Classic engine:** material + piece-square evaluation, negamax with alpha-beta pruning, MVV-LVA move ordering, **iterative deepening with time control and cancellation**, and **quiescence search**. Alpha-beta is verified against an unpruned minimax reference.
+- 91 automated JUnit tests.
 
 ## Tech stack
 
@@ -38,7 +38,9 @@ This README documents what exists **today**. Planned work is listed separately a
 | UI | JavaFX board connected to the real `Board` (human vs human) | Done |
 | Engine 1 | `Evaluator` and negamax alpha-beta `Searcher` | Done |
 | Engine 2 | MVV-LVA move ordering | Done |
-| Next | Iterative deepening and time control, then quiescence search | Next |
+| Engine 3 | Iterative deepening, time control, cancellable search | Done |
+| Engine 4 | Quiescence search | Done |
+| Next | Zobrist hashing and a transposition table | Next |
 
 ## Project structure
 
@@ -61,7 +63,7 @@ The `core` and `engine` packages have no JavaFX dependency, so the chess logic a
 - **Run the app:** open the project in IntelliJ IDEA with JDK 25, let Maven finish importing, then run `Launcher.main()`.
 - **Run the tests:** right-click the `src/test/java` folder and choose Run All Tests, or use the Maven tool window (`Lifecycle > test`).
 - **Run the perft benchmark:** run `Perft.main()`. It prints node counts, time and nodes/second for depths 1-6 from the start position. Run it two or three times, because the first run includes JVM warm-up.
-- **Run the search benchmark:** run `Searcher.main()`. It searches the start position to depth 6 with and without move ordering and prints the node counts side by side.
+- **Run the search benchmark:** run `Searcher.main()`. It searches the start position to depth 6 with and without move ordering, then runs timed searches of 0.1, 1 and 3 seconds and prints the depth reached, node count and speed.
 
 ---
 
@@ -280,17 +282,25 @@ The score is the White total minus the Black total, then negated if Black is to 
 
 ### `SearchResult`
 
-A small immutable record returned by every search: `bestMove` (0 means no legal move), `score` in centipawns from the side to move's view, `nodes` searched, and `depth`.
+A small immutable record returned by every search: `bestMove` (0 means no legal move), `score` in centipawns from the side to move's view, `nodes` searched, and `depth` (the last fully completed depth).
 
 ### `Searcher`
 
 **Negamax with alpha-beta pruning.** Negamax is minimax written so that both sides maximise: a position's value for one side is the negative of its value for the other. Alpha-beta pruning skips branches that provably cannot change the result.
 
-How the search works:
+**Entry points**
 
-1. **Root** (`search`): generates pseudo-legal moves, makes each one, discards any that leave the mover's king in check, and searches the rest to the requested depth. It tracks the best move and a rising alpha bound.
-2. **Interior nodes** (`negamax`): the same loop, with a window `(alpha, beta)`. If a move scores at least `beta`, the opponent would never allow this position, so the remaining moves are skipped (a **beta cutoff**).
-3. **Terminal scores:** no legal moves means checkmate or stalemate. Checkmate scores `-MATE + ply`, so a quicker mate scores better than a slower one (`MATE = 100,000`). Stalemate and the fifty-move rule score 0. At depth 0 the position is scored by `Evaluator`.
+| Method | Purpose |
+|---|---|
+| `search(board, depth)` | Fixed-depth search with no time limit |
+| `searchTimed(board, maxDepth, millis)` | Iterative deepening under a time limit |
+| `stop()` | Asks a running timed search to finish; safe to call from another thread |
+
+**How a search works**
+
+1. **Root:** generates pseudo-legal moves, makes each one, discards any that leave the mover's king in check, and searches the rest. It tracks the best move and a rising alpha bound.
+2. **Interior nodes (`negamax`):** the same loop, with a window `(alpha, beta)`. If a move scores at least `beta`, the opponent would never allow this position, so the remaining moves are skipped (a **beta cutoff**).
+3. **Terminal scores:** no legal moves means checkmate or stalemate. Checkmate scores `-MATE + ply`, so a quicker mate scores better than a slower one (`MATE = 100,000`). Stalemate and the fifty-move rule score 0.
 4. **No allocation during search:** one move array and one score array per ply are created once and reused.
 
 A mate in one is visible from depth 2, because the search must reach the node where the opponent has no legal move.
@@ -301,24 +311,36 @@ A mate in one is visible from depth 2, because the search must reach the node wh
 - Captures come next, ranked by **most valuable victim, least valuable attacker**: score `1000 + 10 * victim - attacker`, so pawn takes queen is tried before queen takes pawn. En passant counts the victim as a pawn.
 - Quiet moves keep their generated order.
 
-`pickBest` does a lazy selection sort: it only pulls out the next best move when the loop needs it, so a node that cuts off early never pays for sorting the rest of the list.
+`pickBest` does a lazy selection sort: it only pulls out the next best move when the loop needs it, so a node that cuts off early never pays for sorting the rest of the list. Ordering changes only the **speed**, never the result. `new Searcher(false)` turns it off so the effect can be measured, and a test asserts that both modes return the same score.
 
-Ordering changes only the **speed**, never the result. The constructor `new Searcher(false)` turns ordering off so the effect can be measured, and a test asserts that both modes return the same score.
+**Iterative deepening and time control.** `searchTimed` searches depth 1, then 2, then 3, and so on until the maximum depth, the time limit, `stop()`, or a forced mate:
 
-**Measured effect (start position):**
+- The result of the last **completed** depth is returned; an interrupted iteration is discarded.
+- **Depth 1 is never interrupted**, so a legal move is always returned when one exists, even if the clock has already run out.
+- The best move from the previous depth is searched first at the next depth, which improves pruning for free.
+- The clock and a `volatile` stop flag are checked every 1024 nodes. On timeout the search sets a `stopped` flag and unwinds quickly.
+- The search stops early once it finds a forced mate, since deeper iterations cannot improve it.
+
+**Quiescence search.** A fixed-depth search can stop in the middle of a capture sequence and misjudge the position (the *horizon effect*): for example, taking a pawn with the queen looks good if the search stops before the recapture. At depth 0 the search now calls `quiescence`, which keeps searching **captures and promotions only** until the position is quiet:
+
+- **Stand pat:** the side to move may decline every capture, so its score is at least the static evaluation. If that already beats `beta`, the node cuts off immediately; otherwise it raises `alpha`.
+- Captures are ordered with the same MVV-LVA scoring.
+- The move buffers are sized for 128 plies (nominal depth plus capture chains), with a safety stop at the end.
+- The time check and `stop()` also work inside quiescence.
+
+**Measured effect of move ordering** (start position, measured **before** quiescence was added, so absolute node counts are lower than a current run would show):
 
 | Depth | Nodes without ordering | Nodes with ordering | Reduction | Time (without / with) |
 |---|---|---|---|---|
 | 5 | 407,992 | 261,473 | about 36% | 158 ms / 69 ms |
 | 6 | 3,572,068 | 2,322,399 | about 35% | 637 ms / 378 ms |
 
-The gain is modest here because the starting position contains no captures to put first. Other techniques planned below should help more.
-
 **Known limitations:**
 
-- **Horizon effect:** with no quiescence search yet, the search stops at a fixed depth even in the middle of a capture sequence, so the score can swing between odd and even depths.
-- No time control yet (the search is fixed-depth).
+- Quiescence does not search checks, so it can miss tactics that rely on a checking move at the horizon. Mates within the nominal depth are still found.
+- No transposition table, killer moves or history heuristic yet, so the same position can be searched repeatedly.
 - No repetition detection, so the engine can walk into repeating positions.
+- The evaluation is basic (material and piece-square tables only; no mobility, pawn structure or king safety terms).
 
 ---
 
@@ -351,7 +373,7 @@ The JavaFX `Application`. It owns a real `Board` and plays human-vs-human games.
 
 **Game-end detection** is derived from the legal-move list: no legal moves means checkmate if the side to move is in check, otherwise stalemate. A halfmove clock of 100 or more shows a fifty-move draw. Clicks on the board are ignored once the game is over, but Undo still works.
 
-**Known gaps (not yet implemented):** no engine opponent yet (the engine is not connected to the UI), no board flipping or coordinate labels, no draw by repetition or insufficient material, and the move list shows coordinate notation like `e2e4` instead of standard notation like `e4`. The UI has no automated tests; its behaviour was verified by playing scripted checks (fool's mate, castling, en passant, undo).
+**Known gaps (not yet implemented):** the engine is not connected to the UI yet, there is no board flipping or coordinate labels, no draw by repetition or insufficient material, and the move list shows coordinate notation like `e2e4` instead of standard notation like `e4`. The UI has no automated tests; its behaviour was verified by playing scripted checks (fool's mate, castling, en passant, undo).
 
 ---
 
@@ -375,7 +397,7 @@ The JavaFX `Application`. It owns a real `Board` and plays human-vs-human games.
 | Test class | What it verifies |
 |---|---|
 | `EvaluatorTest` (4) | The start position scores 0, scores flip sign with the side to move, a centralised knight beats a cornered one, and **mirrored positions (colours and ranks flipped) score identically** across six positions |
-| `SearcherTest` (11) | Finds mate in one (and scores it as `MATE - 1`), captures a free queen, reports checkmate and stalemate correctly when there is no move, leaves the board unchanged, **matches a plain unpruned minimax reference on five positions** (which proves the pruning is correct), and move ordering reduces nodes without changing the score |
+| `SearcherTest` (20) | Finds mate in one (scored as `MATE - 1`); captures a free queen; reports checkmate and stalemate correctly; leaves the board unchanged; **matches an unpruned minimax reference** on four simple positions at depth 3 (proving the alpha-beta pruning is correct); **quiescence matches a fully unpruned reference** on four positions; avoids a poisoned pawn that loses the queen to a recapture; still takes genuinely free material; move ordering reduces nodes without changing the score; a timed search respects its limit and returns a legal move; stops early on a forced mate; iterative deepening matches the fixed-depth score; and `stop()` cancels a long search while still returning a move |
 
 ---
 
@@ -386,8 +408,8 @@ The JavaFX `Application`. It owns a real `Board` and plays human-vs-human games.
 - [x] Connect the JavaFX board to the real `Board` (click-to-move, legal-move highlighting, undo, move list)
 - [x] Classic engine: material and piece-square evaluation, negamax with alpha-beta pruning
 - [x] MVV-LVA move ordering
-- [ ] Iterative deepening and time control (search by time instead of fixed depth, cancellable)
-- [ ] Quiescence search (fixes the horizon effect)
+- [x] Iterative deepening and time control (cancellable)
+- [x] Quiescence search
 - [ ] Zobrist hashing and a transposition table
 - [ ] Human vs engine play and an evaluation bar in the UI (search on a background thread)
 - [ ] Python training pipeline and CNN evaluator (PyTorch, Kaggle GPU)
