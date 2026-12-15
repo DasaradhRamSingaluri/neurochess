@@ -25,7 +25,29 @@ public final class Board {
     private final int[] histCastling = new int[MAX_PLY];
     private final int[] histEnPassant = new int[MAX_PLY];
     private final int[] histHalfmove = new int[MAX_PLY];
+    private final long[] histHash = new long[MAX_PLY];
     private int ply;
+
+    private long hash;
+
+    // Zobrist keys: fixed seed, so hashes are reproducible between runs.
+    private static final long[][][] ZOBRIST_PIECE = new long[2][PieceType.COUNT][64];
+    private static final long[] ZOBRIST_CASTLING = new long[16];
+    private static final long[] ZOBRIST_EP_FILE = new long[8];
+    private static final long ZOBRIST_SIDE;
+    static {
+        java.util.SplittableRandom random = new java.util.SplittableRandom(0x4E657572_6F436865L);
+        for (int side = 0; side < 2; side++) {
+            for (int type = 0; type < PieceType.COUNT; type++) {
+                for (int sq = 0; sq < 64; sq++) {
+                    ZOBRIST_PIECE[side][type][sq] = random.nextLong();
+                }
+            }
+        }
+        for (int i = 0; i < 16; i++) ZOBRIST_CASTLING[i] = random.nextLong();
+        for (int i = 0; i < 8; i++) ZOBRIST_EP_FILE[i] = random.nextLong();
+        ZOBRIST_SIDE = random.nextLong();
+    }
 
     /** Castling rights that survive a move from or to each square. */
     private static final int[] CASTLING_MASK = new int[64];
@@ -93,6 +115,7 @@ public final class Board {
         b.enPassantSquare = parts[3].equals("-") ? Square.NONE : Square.parse(parts[3]);
         if (parts.length > 4) b.halfmoveClock = Integer.parseInt(parts[4]);
         if (parts.length > 5) b.fullmoveNumber = Integer.parseInt(parts[5]);
+        b.hash = b.computeHash();
         return b;
     }
 
@@ -161,6 +184,36 @@ public final class Board {
     public int halfmoveClock() { return halfmoveClock; }
     public int fullmoveNumber() { return fullmoveNumber; }
 
+    /** 64-bit fingerprint of the position (pieces, castling rights, en passant file, side to move). */
+    public long hash() {
+        return hash;
+    }
+
+    /** Computes the hash from scratch. Used when loading a FEN; make/unmake update it incrementally. */
+    private long computeHash() {
+        long h = 0L;
+        for (int side = 0; side < 2; side++) {
+            for (int type = 0; type < PieceType.COUNT; type++) {
+                long bb = pieces[side][type];
+                while (bb != 0) {
+                    int sq = Long.numberOfTrailingZeros(bb);
+                    bb &= bb - 1;
+                    h ^= ZOBRIST_PIECE[side][type][sq];
+                }
+            }
+        }
+        h ^= ZOBRIST_CASTLING[castlingRights];
+        if (enPassantSquare != Square.NONE) h ^= ZOBRIST_EP_FILE[Square.file(enPassantSquare)];
+        if (sideToMove == Side.BLACK) h ^= ZOBRIST_SIDE;
+        return h;
+    }
+
+    private void hashRook(Side us, int fromFile, int toFile) {
+        int base = us == Side.WHITE ? 0 : 56;
+        long[] keys = ZOBRIST_PIECE[us.ordinal()][PieceType.ROOK.ordinal()];
+        hash ^= keys[base + fromFile] ^ keys[base + toFile];
+    }
+
     /** True if any piece of side `by` attacks square `sq` on the current board. */
     public boolean isSquareAttacked(int sq, Side by) {
         long occ = occupancy();
@@ -209,6 +262,8 @@ public final class Board {
     public void makeMove(int move) {
         Side us = sideToMove;
         Side them = us.opposite();
+        int u = us.ordinal();
+        int t = them.ordinal();
         int from = Move.from(move);
         int to = Move.to(move);
         int flags = Move.flags(move);
@@ -221,34 +276,47 @@ public final class Board {
         histCastling[ply] = castlingRights;
         histEnPassant[ply] = enPassantSquare;
         histHalfmove[ply] = halfmoveClock;
+        histHash[ply] = hash;
 
         if (flags == Move.EN_PASSANT) {
             int capSq = us == Side.WHITE ? to - 8 : to + 8;
             captured = PieceType.PAWN.ordinal();
-            pieces[them.ordinal()][captured] &= ~(1L << capSq);
+            pieces[t][captured] &= ~(1L << capSq);
+            hash ^= ZOBRIST_PIECE[t][captured][capSq];
         } else if (Move.isCapture(move)) {
             captured = pieceTypeAt(them, to);
-            pieces[them.ordinal()][captured] &= ~toBit;
+            pieces[t][captured] &= ~toBit;
+            hash ^= ZOBRIST_PIECE[t][captured][to];
         }
         histCaptured[ply] = captured;
         ply++;
 
-        long[] mine = pieces[us.ordinal()];
+        long[] mine = pieces[u];
         mine[moved] &= ~fromBit;
         int placed = Move.isPromotion(move) ? Move.promotionType(move).ordinal() : moved;
         mine[placed] |= toBit;
+        hash ^= ZOBRIST_PIECE[u][moved][from] ^ ZOBRIST_PIECE[u][placed][to];
 
         if (flags == Move.KING_CASTLE) {
             moveRook(mine, us, 7, 5);
+            hashRook(us, 7, 5);
         } else if (flags == Move.QUEEN_CASTLE) {
             moveRook(mine, us, 0, 3);
+            hashRook(us, 0, 3);
         }
 
+        int oldRights = castlingRights;
         castlingRights &= CASTLING_MASK[from] & CASTLING_MASK[to];
+        hash ^= ZOBRIST_CASTLING[oldRights] ^ ZOBRIST_CASTLING[castlingRights];
+
+        if (enPassantSquare != Square.NONE) hash ^= ZOBRIST_EP_FILE[Square.file(enPassantSquare)];
         enPassantSquare = flags == Move.DOUBLE_PUSH ? (from + to) / 2 : Square.NONE;
+        if (enPassantSquare != Square.NONE) hash ^= ZOBRIST_EP_FILE[Square.file(enPassantSquare)];
+
         halfmoveClock = (moved == PieceType.PAWN.ordinal() || captured >= 0) ? 0 : halfmoveClock + 1;
         if (us == Side.BLACK) fullmoveNumber++;
         sideToMove = them;
+        hash ^= ZOBRIST_SIDE;
     }
 
     public void unmakeMove(int move) {
@@ -264,6 +332,7 @@ public final class Board {
         castlingRights = histCastling[ply];
         enPassantSquare = histEnPassant[ply];
         halfmoveClock = histHalfmove[ply];
+        hash = histHash[ply];
         if (us == Side.BLACK) fullmoveNumber--;
 
         long[] mine = pieces[us.ordinal()];
