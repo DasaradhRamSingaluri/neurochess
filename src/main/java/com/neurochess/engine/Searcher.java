@@ -10,11 +10,15 @@ public final class Searcher {
     public static final int MATE = 100_000;
     public static final int INF = 1_000_000;
     public static final int NO_MOVE = 0;
+
+    /** Maximum nominal search depth. */
     private static final int MAX_PLY = 64;
+    /** Buffer size: nominal depth plus room for quiescence capture chains. */
+    private static final int BUFFER_PLY = 128;
     private static final int PRIORITY_SCORE = 2_000_000;
 
-    private final int[][] moveBuffers = new int[MAX_PLY][MoveGenerator.MAX_MOVES];
-    private final int[][] scoreBuffers = new int[MAX_PLY][MoveGenerator.MAX_MOVES];
+    private final int[][] moveBuffers = new int[BUFFER_PLY][MoveGenerator.MAX_MOVES];
+    private final int[][] scoreBuffers = new int[BUFFER_PLY][MoveGenerator.MAX_MOVES];
     private final boolean moveOrdering;
 
     private long nodes;
@@ -121,14 +125,12 @@ public final class Searcher {
     }
 
     private int negamax(Board board, int depth, int ply, int alpha, int beta) {
-        nodes++;
-        if (checkTime && (nodes & 1023) == 0
-                && (stopRequested || System.nanoTime() >= deadline)) {
-            stopped = true;
-        }
-        if (stopped) return 0;
         if (board.halfmoveClock() >= 100) return 0;      // fifty-move draw
-        if (depth == 0) return Evaluator.evaluate(board);
+        if (depth == 0) return quiescence(board, ply, alpha, beta);
+
+        nodes++;
+        if (timeIsUp()) stopped = true;
+        if (stopped) return 0;
 
         int[] moves = moveBuffers[ply];
         int[] scores = scoreBuffers[ply];
@@ -156,6 +158,58 @@ public final class Searcher {
             return board.isInCheck(us) ? -MATE + ply : 0; // checkmate (sooner is worse) or stalemate
         }
         return alpha;
+    }
+
+    /**
+     * Quiescence search: at the depth limit, keep searching captures and promotions until the
+     * position is quiet, then evaluate. This stops the engine from judging a position in the
+     * middle of an exchange (the "horizon effect").
+     *
+     * "Stand pat": the side to move may decline every capture, so its score is at least the
+     * static evaluation. Known limitation: checks are not searched here.
+     */
+    private int quiescence(Board board, int ply, int alpha, int beta) {
+        nodes++;
+        if (timeIsUp()) stopped = true;
+        if (stopped) return 0;
+
+        int standPat = Evaluator.evaluate(board);
+        if (ply >= BUFFER_PLY - 1) return standPat;       // safety net for absurdly long chains
+        if (standPat >= beta) return beta;
+        if (standPat > alpha) alpha = standPat;
+
+        int[] moves = moveBuffers[ply];
+        int[] scores = scoreBuffers[ply];
+        int generated = MoveGenerator.generate(board, moves);
+
+        int count = 0;                                    // keep only captures and promotions
+        for (int i = 0; i < generated; i++) {
+            if (Move.isCapture(moves[i]) || Move.isPromotion(moves[i])) {
+                moves[count++] = moves[i];
+            }
+        }
+        if (moveOrdering) scoreMoves(board, moves, scores, count);
+
+        Side us = board.sideToMove();
+        for (int i = 0; i < count; i++) {
+            if (moveOrdering) pickBest(moves, scores, i, count);
+            board.makeMove(moves[i]);
+            if (board.isInCheck(us)) {
+                board.unmakeMove(moves[i]);
+                continue;
+            }
+            int score = -quiescence(board, ply + 1, -beta, -alpha);
+            board.unmakeMove(moves[i]);
+            if (stopped) return 0;
+            if (score >= beta) return beta;
+            if (score > alpha) alpha = score;
+        }
+        return alpha;
+    }
+
+    private boolean timeIsUp() {
+        return checkTime && (nodes & 1023) == 0
+                && (stopRequested || System.nanoTime() >= deadline);
     }
 
     // ---------- move ordering ----------

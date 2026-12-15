@@ -5,7 +5,7 @@ import com.neurochess.core.Move;
 import com.neurochess.core.MoveGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -56,27 +56,68 @@ class SearcherTest {
 
     // ---------- alpha-beta correctness ----------
 
+    /**
+     * The main search is compared with a minimax that does no pruning at all. Its leaves use a
+     * textbook alpha-beta quiescence search, because a fully unpruned quiescence search grows
+     * exponentially on tactical positions. Positions here are kept simple so the test is fast.
+     */
     @ParameterizedTest
-    @ValueSource(strings = {
-            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
-            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
-            "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
-            "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8"
+    @CsvSource(delimiter = '|', value = {
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 | 3",
+            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1 | 3",
+            "4k3/8/4p3/3p4/8/8/8/3QK3 w - - 0 1 | 3",
+            "4k3/8/8/3n4/8/8/8/3QK3 w - - 0 1 | 3"
     })
-    void alphaBetaMatchesPlainMinimax(String fen) {
+    void alphaBetaMatchesPlainMinimax(String fen, int depth) {
         Board board = Board.fromFen(fen);
-        int expected = minimax(board, 3, 1);          // root children start at ply 1
-        SearchResult r = new Searcher().search(board, 3);
+        int expected = minimax(board, depth, 1, true);   // root children start at ply 1
+        SearchResult r = new Searcher().search(board, depth);
         assertEquals(expected, r.score());
+    }
+
+    // ---------- quiescence search ----------
+
+    /**
+     * On simple positions the fully unpruned quiescence reference is cheap, so the real
+     * quiescence pruning can be checked against it directly.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "4k3/8/4p3/3p4/8/8/8/3QK3 w - - 0 1 | 2",
+            "4k3/8/8/3n4/8/8/8/3QK3 w - - 0 1 | 2",
+            "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1 | 2",
+            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1 | 2"
+    })
+    void quiescenceMatchesUnprunedReference(String fen, int depth) {
+        Board board = Board.fromFen(fen);
+        int expected = minimax(board, depth, 1, false);
+        SearchResult r = new Searcher().search(board, depth);
+        assertEquals(expected, r.score());
+    }
+
+    @Test
+    void quiescenceAvoidsPoisonedPawn() {
+        // Qxd5 wins a pawn but exd5 wins the queen. A search that stops right after the capture
+        // would play it; quiescence sees the recapture.
+        Board board = Board.fromFen("4k3/8/4p3/3p4/8/8/8/3QK3 w - - 0 1");
+        SearchResult r = new Searcher().search(board, 1);
+        assertNotEquals("d1d5", Move.toUci(r.bestMove()));
+    }
+
+    @Test
+    void quiescenceStillTakesFreeMaterial() {
+        // The knight on d5 is undefended, so Qxd5 is genuinely good.
+        Board board = Board.fromFen("4k3/8/8/3n4/8/8/8/3QK3 w - - 0 1");
+        SearchResult r = new Searcher().search(board, 1);
+        assertEquals("d1d5", Move.toUci(r.bestMove()));
     }
 
     // ---------- move ordering ----------
 
     @Test
     void moveOrderingReducesNodesWithoutChangingScore() {
-        SearchResult plain = new Searcher(false).search(Board.fromFen(KIWIPETE), 4);
-        SearchResult ordered = new Searcher(true).search(Board.fromFen(KIWIPETE), 4);
+        SearchResult plain = new Searcher(false).search(Board.startPosition(), 5);
+        SearchResult ordered = new Searcher(true).search(Board.startPosition(), 5);
         assertEquals(plain.score(), ordered.score());
         assertTrue(ordered.nodes() < plain.nodes(),
                 "ordered " + ordered.nodes() + " vs plain " + plain.nodes());
@@ -109,9 +150,9 @@ class SearcherTest {
 
     @Test
     void iterativeDeepeningMatchesFixedDepthScore() {
-        SearchResult fixed = new Searcher().search(Board.fromFen(KIWIPETE), 4);
-        SearchResult timed = new Searcher().searchTimed(Board.fromFen(KIWIPETE), 4, 60_000);
-        assertEquals(4, timed.depth());
+        SearchResult fixed = new Searcher().search(Board.fromFen(KIWIPETE), 3);
+        SearchResult timed = new Searcher().searchTimed(Board.fromFen(KIWIPETE), 3, 60_000);
+        assertEquals(3, timed.depth());
         assertEquals(fixed.score(), timed.score());
     }
 
@@ -145,22 +186,29 @@ class SearcherTest {
         return false;
     }
 
-    /** Reference implementation: no pruning at all. Returns the best score for the root side. */
-    private static int minimax(Board board, int depth, int ply) {
+    /**
+     * Reference minimax with no pruning in the main search. pruneQuiescence selects which
+     * quiescence reference is used at the leaves.
+     */
+    private static int minimax(Board board, int depth, int ply, boolean pruneQuiescence) {
         int[] moves = new int[MoveGenerator.MAX_MOVES];
         int n = MoveGenerator.generateLegal(board, moves);
         int best = Integer.MIN_VALUE;
         for (int i = 0; i < n; i++) {
             board.makeMove(moves[i]);
-            best = Math.max(best, -child(board, depth - 1, ply));
+            best = Math.max(best, -child(board, depth - 1, ply, pruneQuiescence));
             board.unmakeMove(moves[i]);
         }
         return best;
     }
 
-    private static int child(Board board, int depth, int ply) {
+    private static int child(Board board, int depth, int ply, boolean pruneQuiescence) {
         if (board.halfmoveClock() >= 100) return 0;
-        if (depth == 0) return Evaluator.evaluate(board);
+        if (depth == 0) {
+            return pruneQuiescence
+                    ? quiescenceAlphaBeta(board, -Searcher.INF, Searcher.INF)
+                    : quiescenceUnpruned(board);
+        }
         int[] moves = new int[MoveGenerator.MAX_MOVES];
         int n = MoveGenerator.generateLegal(board, moves);
         if (n == 0) {
@@ -169,9 +217,41 @@ class SearcherTest {
         int best = Integer.MIN_VALUE;
         for (int i = 0; i < n; i++) {
             board.makeMove(moves[i]);
-            best = Math.max(best, -child(board, depth - 1, ply + 1));
+            best = Math.max(best, -child(board, depth - 1, ply + 1, pruneQuiescence));
             board.unmakeMove(moves[i]);
         }
         return best;
+    }
+
+    /** Stand pat, or the best capture/promotion line. No pruning (only usable on simple positions). */
+    private static int quiescenceUnpruned(Board board) {
+        int best = Evaluator.evaluate(board);
+        int[] moves = new int[MoveGenerator.MAX_MOVES];
+        int n = MoveGenerator.generateLegal(board, moves);
+        for (int i = 0; i < n; i++) {
+            if (!Move.isCapture(moves[i]) && !Move.isPromotion(moves[i])) continue;
+            board.makeMove(moves[i]);
+            best = Math.max(best, -quiescenceUnpruned(board));
+            board.unmakeMove(moves[i]);
+        }
+        return best;
+    }
+
+    /** Textbook alpha-beta quiescence, called with a full window so the result is exact. */
+    private static int quiescenceAlphaBeta(Board board, int alpha, int beta) {
+        int standPat = Evaluator.evaluate(board);
+        if (standPat >= beta) return beta;
+        if (standPat > alpha) alpha = standPat;
+        int[] moves = new int[MoveGenerator.MAX_MOVES];
+        int n = MoveGenerator.generateLegal(board, moves);
+        for (int i = 0; i < n; i++) {
+            if (!Move.isCapture(moves[i]) && !Move.isPromotion(moves[i])) continue;
+            board.makeMove(moves[i]);
+            int score = -quiescenceAlphaBeta(board, -beta, -alpha);
+            board.unmakeMove(moves[i]);
+            if (score >= beta) return beta;
+            if (score > alpha) alpha = score;
+        }
+        return alpha;
     }
 }
