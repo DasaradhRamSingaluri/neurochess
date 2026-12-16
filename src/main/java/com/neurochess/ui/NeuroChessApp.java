@@ -57,6 +57,9 @@ public class NeuroChessApp extends Application {
     private static final String[] TIME_LABELS = {"0.5 s", "1 s", "3 s", "5 s"};
     private static final long[] TIME_MS = {500, 1000, 3000, 5000};
 
+    /** Length of the background analysis that drives the evaluation bar in Human vs Human. */
+    private static final long ANALYSIS_MS = 600;
+
     // ---------- game state (touched only on the JavaFX thread) ----------
     private Board board = Board.startPosition();
     private final List<Integer> moveHistory = new ArrayList<>();
@@ -188,6 +191,7 @@ public class NeuroChessApp extends Application {
     }
 
     private void play(int move) {
+        cancelSearch();                       // any running analysis is about the old position
         board.makeMove(move);
         moveHistory.add(move);
         selected = Square.NONE;
@@ -241,35 +245,50 @@ public class NeuroChessApp extends Application {
         return -1;
     }
 
-    // ---------- engine play ----------
+    // ---------- engine play and analysis ----------
 
-    private void maybeStartEngine() {
-        if (thinking || !engineToMove() || isGameOver()) return;
-        thinking = true;
+    /** Starts an engine move (when it is the engine's turn) or a short background analysis (Human vs Human). */
+    private void maybeStartSearch() {
+        if (thinking || isGameOver()) return;
+        final boolean engineMove = engineToMove();
+        if (!engineMove && vsEngine()) return;        // the human's turn against the engine
+
         final int id = ++searchId;
+        thinking = engineMove;                        // only an engine move blocks the board
 
         // The search gets its own board (the game replayed from the start), so the UI board is never touched.
         Board searchBoard = Board.startPosition();
         for (int m : moveHistory) searchBoard.makeMove(m);
         final Side mover = searchBoard.sideToMove();
-        final long millis = TIME_MS[Math.max(0, timeBox.getSelectionModel().getSelectedIndex())];
+        final long millis = engineMove
+                ? TIME_MS[Math.max(0, timeBox.getSelectionModel().getSelectedIndex())]
+                : ANALYSIS_MS;
 
-        status.setText("Engine is thinking...");
+        if (engineMove) status.setText("Engine is thinking...");
         executor.submit(() -> {
             SearchResult result = engine.searchTimed(searchBoard, 30, millis);
-            Platform.runLater(() -> onEngineFinished(id, result, mover));
+            Platform.runLater(() -> onSearchFinished(id, result, mover, engineMove));
         });
     }
 
-    private void onEngineFinished(int id, SearchResult result, Side mover) {
-        if (id != searchId) return;          // the game changed while the engine was thinking
-        thinking = false;
-        if (result.bestMove() == Searcher.NO_MOVE) {
-            refresh();
-            return;
-        }
+    private void onSearchFinished(int id, SearchResult result, Side mover, boolean engineMove) {
+        if (id != searchId) return;                   // the game changed while the engine was thinking
+        if (engineMove) thinking = false;
+        if (result.bestMove() == Searcher.NO_MOVE) return;
         showEval(result, mover);
-        play(result.bestMove());
+        if (engineMove) play(result.bestMove());
+    }
+
+    /** When the game is over, the bar shows the result instead of an evaluation. */
+    private void showGameEndEval() {
+        Side stm = board.sideToMove();
+        if (legalCount == 0 && board.isInCheck(stm)) {
+            boolean whiteWon = stm == Side.BLACK;
+            setEval(0, whiteWon ? 1.0 : 0.0, whiteWon ? "1-0" : "0-1");
+        } else {
+            setEval(0, 0.5, "1/2-1/2");
+        }
+        engineInfo.setText("");
     }
 
     private void showEval(SearchResult result, Side mover) {
@@ -332,7 +351,8 @@ public class NeuroChessApp extends Application {
         renderBoard();
         updateStatus();
         updateMoveList();
-        maybeStartEngine();
+        if (isGameOver()) showGameEndEval();
+        maybeStartSearch();
     }
 
     private void renderBoard() {
