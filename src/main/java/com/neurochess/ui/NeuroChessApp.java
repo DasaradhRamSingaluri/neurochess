@@ -38,6 +38,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import com.neurochess.engine.SearchConfig;
 
 public class NeuroChessApp extends Application {
 
@@ -68,7 +69,8 @@ public class NeuroChessApp extends Application {
     private int selected = Square.NONE;
 
     // ---------- engine ----------
-    private final Searcher engine = new Searcher();
+    //private final Searcher engine = new Searcher();
+    private final Searcher engine = new Searcher(SearchConfig.strong(22));
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "neurochess-engine");
         t.setDaemon(true);
@@ -216,7 +218,7 @@ public class NeuroChessApp extends Application {
         board = Board.startPosition();
         moveHistory.clear();
         selected = Square.NONE;
-        executor.submit(engine::clearTranspositionTable);   // runs after any cancelled search ends
+        executor.submit(engine::newGame);   // runs after any cancelled search ends
         setEval(0, 0.5, "0.00");
         engineInfo.setText("");
         refresh();

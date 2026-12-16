@@ -317,6 +317,30 @@ public final class Board {
         return isSquareAttacked(Long.numberOfTrailingZeros(king), side.opposite());
     }
 
+    /** Passes the turn without moving (used by null-move pruning). Undo with unmakeNullMove(). */
+    public void makeNullMove() {
+        histCastling[ply] = castlingRights;
+        histEnPassant[ply] = enPassantSquare;
+        histHalfmove[ply] = halfmoveClock;
+        histHash[ply] = hash;
+        ply++;
+
+        hash ^= epKey();                 // remove the en passant contribution of the old side to move
+        enPassantSquare = Square.NONE;
+        sideToMove = sideToMove.opposite();
+        hash ^= ZOBRIST_SIDE;
+    }
+
+    public void unmakeNullMove() {
+        ply--;
+        sideToMove = sideToMove.opposite();
+        castlingRights = histCastling[ply];
+        enPassantSquare = histEnPassant[ply];
+        halfmoveClock = histHalfmove[ply];
+        hash = histHash[ply];
+    }
+
+
     public void makeMove(int move) {
         Side us = sideToMove;
         Side them = us.opposite();

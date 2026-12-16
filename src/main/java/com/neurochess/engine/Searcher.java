@@ -13,15 +13,35 @@ public final class Searcher {
 
     /** Maximum nominal search depth. */
     private static final int MAX_PLY = 64;
-    /** Buffer size: nominal depth plus room for quiescence capture chains. */
+    /** Buffer size: nominal depth plus room for extensions and quiescence capture chains. */
     private static final int BUFFER_PLY = 128;
-    private static final int PRIORITY_SCORE = 2_000_000;
-    private static final int TT_MOVE_SCORE = 3_000_000;
+
+    private static final int MATE_BOUND = MATE - 256;
     private static final int DEFAULT_TT_BITS = 20;
+
+    // Move-ordering scores (higher is searched first).
+    private static final int TT_MOVE_SCORE = 1_500_000_000;
+    private static final int PROMOTION_BONUS = 2_000_000;
+    private static final int CAPTURE_BONUS = 1_000_000;
+    private static final int KILLER_1 = 900_000;
+    private static final int KILLER_2 = 800_000;
+    private static final int HISTORY_LIMIT = 500_000;
+
+    // Heuristic search parameters.
+    private static final int NULL_MOVE_REDUCTION = 2;
+    private static final int LMR_MIN_DEPTH = 3;
+    private static final int LMR_FULL_DEPTH_MOVES = 4;
 
     private final int[][] moveBuffers = new int[BUFFER_PLY][MoveGenerator.MAX_MOVES];
     private final int[][] scoreBuffers = new int[BUFFER_PLY][MoveGenerator.MAX_MOVES];
+    private final int[][] killers = new int[BUFFER_PLY][2];
+    private final int[][][] history = new int[2][64][64];
+
     private final boolean moveOrdering;
+    private final boolean quietOrdering;
+    private final boolean useNullMove;
+    private final boolean useLmr;
+    private final boolean useCheckExtensions;
     private final TranspositionTable tt;           // null when disabled
 
     private long nodes;
@@ -31,7 +51,7 @@ public final class Searcher {
     private volatile boolean stopRequested;        // set from another thread via stop()
 
     public Searcher() {
-        this(true, DEFAULT_TT_BITS);
+        this(SearchConfig.exact(DEFAULT_TT_BITS));
     }
 
     /** Pass false to disable move ordering (used to measure how much it helps). */
@@ -41,8 +61,16 @@ public final class Searcher {
 
     /** ttBits is the log2 of the table size; 0 or less disables the transposition table. */
     public Searcher(boolean moveOrdering, int ttBits) {
-        this.moveOrdering = moveOrdering;
-        this.tt = ttBits > 0 ? new TranspositionTable(ttBits) : null;
+        this(new SearchConfig(moveOrdering, ttBits, moveOrdering, false, false, false));
+    }
+
+    public Searcher(SearchConfig config) {
+        this.moveOrdering = config.moveOrdering();
+        this.quietOrdering = config.moveOrdering() && config.quietOrdering();
+        this.useNullMove = config.nullMove();
+        this.useLmr = config.lateMoveReductions();
+        this.useCheckExtensions = config.checkExtensions();
+        this.tt = config.ttBits() > 0 ? new TranspositionTable(config.ttBits()) : null;
     }
 
     /** Asks a running timed search to finish as soon as possible. Safe to call from another thread. */
@@ -50,9 +78,25 @@ public final class Searcher {
         stopRequested = true;
     }
 
-    /** Forgets everything the transposition table knows (use when a new game starts). */
+    /** Forgets everything the transposition table knows. */
     public void clearTranspositionTable() {
         if (tt != null) tt.clear();
+    }
+
+    /** Resets all learned search state (table, killers, history). Call when a new game starts. */
+    public void newGame() {
+        clearTranspositionTable();
+        for (int[][] side : history) {
+            for (int[] row : side) java.util.Arrays.fill(row, 0);
+        }
+        clearKillers();
+    }
+
+    private void clearKillers() {
+        for (int[] k : killers) {
+            k[0] = 0;
+            k[1] = 0;
+        }
     }
 
     /** Fixed-depth search with no time limit. */
@@ -64,6 +108,7 @@ public final class Searcher {
         checkTime = false;
         deadline = Long.MAX_VALUE;
         if (tt != null) tt.newSearch();
+        clearKillers();
         return searchRoot(board, depth, NO_MOVE);
     }
 
@@ -79,6 +124,7 @@ public final class Searcher {
         stopRequested = false;
         deadline = System.nanoTime() + timeLimitMillis * 1_000_000L;
         if (tt != null) tt.newSearch();
+        clearKillers();
 
         SearchResult best = null;
         int priorityMove = NO_MOVE;
@@ -104,12 +150,7 @@ public final class Searcher {
         int[] moves = moveBuffers[0];
         int[] scores = scoreBuffers[0];
         int count = MoveGenerator.generate(board, moves);
-        if (moveOrdering) {
-            scoreMoves(board, moves, scores, count);
-            for (int i = 0; i < count; i++) {
-                if (moves[i] == priorityMove) scores[i] = PRIORITY_SCORE;
-            }
-        }
+        if (moveOrdering) scoreMoves(board, moves, scores, count, 0, priorityMove);
         Side us = board.sideToMove();
 
         int bestMove = NO_MOVE;
@@ -122,7 +163,7 @@ public final class Searcher {
                 board.unmakeMove(moves[i]);
                 continue;
             }
-            int score = -negamax(board, depth - 1, 1, -INF, -alpha);
+            int score = -negamax(board, depth - 1, 1, -INF, -alpha, true);
             board.unmakeMove(moves[i]);
             if (stopped) {
                 return new SearchResult(bestMove, bestScore, nodes, depth);   // caller discards it
@@ -140,12 +181,11 @@ public final class Searcher {
         return new SearchResult(bestMove, bestScore, nodes, depth);
     }
 
-    private int negamax(Board board, int depth, int ply, int alpha, int beta) {
-        if (board.halfmoveClock() >= 100) return 0;      // fifty-move draw
-        if (depth == 0) return quiescence(board, ply, alpha, beta);
-        if (board.halfmoveClock() >= 100) return 0;      // fifty-move draw
-        if (board.isRepetition() || board.isInsufficientMaterial()) return 0;   // draw
-        if (depth == 0) return quiescence(board, ply, alpha, beta);
+    private int negamax(Board board, int depth, int ply, int alpha, int beta, boolean allowNull) {
+        if (board.halfmoveClock() >= 100) return 0;                              // fifty-move draw
+        if (board.isRepetition() || board.isInsufficientMaterial()) return 0;    // draw
+        if (depth <= 0) return quiescence(board, ply, alpha, beta);
+        if (ply >= BUFFER_PLY - 2) return Evaluator.evaluate(board);             // safety net
 
         nodes++;
         if (timeIsUp()) stopped = true;
@@ -172,38 +212,63 @@ public final class Searcher {
             }
         }
 
+        final Side us = board.sideToMove();
+        final boolean inCheck = board.isInCheck(us);
+
+        // Null-move pruning: if passing the turn still beats beta, this position is almost certainly
+        // too good for the opponent to allow. Skipped in check, without pieces (zugzwang), and twice in a row.
+        if (useNullMove && allowNull && !inCheck && depth >= 3 && beta < MATE_BOUND
+                && hasNonPawnMaterial(board, us) && Evaluator.evaluate(board) >= beta) {
+            board.makeNullMove();
+            int score = -negamax(board, depth - 1 - NULL_MOVE_REDUCTION, ply + 1, -beta, -beta + 1, false);
+            board.unmakeNullMove();
+            if (stopped) return 0;
+            if (score >= beta) return beta;
+        }
+
         int[] moves = moveBuffers[ply];
         int[] scores = scoreBuffers[ply];
         int count = MoveGenerator.generate(board, moves);
-        if (moveOrdering) {
-            scoreMoves(board, moves, scores, count);
-            if (ttMove != NO_MOVE) {
-                for (int i = 0; i < count; i++) {
-                    if (moves[i] == ttMove) {
-                        scores[i] = TT_MOVE_SCORE;
-                        break;
-                    }
-                }
-            }
-        }
+        if (moveOrdering) scoreMoves(board, moves, scores, count, ply, ttMove);
 
-        Side us = board.sideToMove();
-        boolean anyLegal = false;
+        final int side = us.ordinal();
+        int legal = 0;
         int bestMove = NO_MOVE;
 
         for (int i = 0; i < count; i++) {
             if (moveOrdering) pickBest(moves, scores, i, count);
-            int move = moves[i];
+            final int move = moves[i];
             board.makeMove(move);
             if (board.isInCheck(us)) {
                 board.unmakeMove(move);
                 continue;
             }
-            anyLegal = true;
-            int score = -negamax(board, depth - 1, ply + 1, -beta, -alpha);
+            legal++;
+
+            final boolean quiet = !Move.isCapture(move) && !Move.isPromotion(move);
+            final boolean lmrCandidate = useLmr && quiet && !inCheck
+                    && depth >= LMR_MIN_DEPTH && legal > LMR_FULL_DEPTH_MOVES;
+            boolean givesCheck = false;
+            if (useCheckExtensions || lmrCandidate) {
+                givesCheck = board.isInCheck(board.sideToMove());
+            }
+
+            int newDepth = depth - 1;
+            if (useCheckExtensions && givesCheck && ply < MAX_PLY - 1) newDepth++;   // check extension
+
+            int score;
+            if (lmrCandidate && !givesCheck) {
+                // Late quiet move: try one ply shallower with a null window; re-search only if it looks good.
+                score = -negamax(board, newDepth - 1, ply + 1, -alpha - 1, -alpha, true);
+                if (score > alpha) score = -negamax(board, newDepth, ply + 1, -beta, -alpha, true);
+            } else {
+                score = -negamax(board, newDepth, ply + 1, -beta, -alpha, true);
+            }
             board.unmakeMove(move);
             if (stopped) return 0;
+
             if (score >= beta) {                          // cutoff: opponent will avoid this line
+                if (quiet && quietOrdering) recordCutoff(side, ply, depth, move);
                 if (tt != null) {
                     tt.store(key, depth, TranspositionTable.toTable(beta, ply),
                             TranspositionTable.LOWER, move);
@@ -216,8 +281,8 @@ public final class Searcher {
             }
         }
 
-        if (!anyLegal) {
-            return board.isInCheck(us) ? -MATE + ply : 0; // checkmate (sooner is worse) or stalemate
+        if (legal == 0) {
+            return inCheck ? -MATE + ply : 0;             // checkmate (sooner is worse) or stalemate
         }
 
         if (tt != null) {
@@ -255,7 +320,9 @@ public final class Searcher {
                 moves[count++] = moves[i];
             }
         }
-        if (moveOrdering) scoreMoves(board, moves, scores, count);
+        if (moveOrdering) {
+            for (int i = 0; i < count; i++) scores[i] = captureScore(board, moves[i]);
+        }
 
         Side us = board.sideToMove();
         for (int i = 0; i < count; i++) {
@@ -279,28 +346,66 @@ public final class Searcher {
                 && (stopRequested || System.nanoTime() >= deadline);
     }
 
+    private static boolean hasNonPawnMaterial(Board board, Side side) {
+        return (board.pieces(side, PieceType.KNIGHT) | board.pieces(side, PieceType.BISHOP)
+                | board.pieces(side, PieceType.ROOK) | board.pieces(side, PieceType.QUEEN)) != 0;
+    }
+
     // ---------- move ordering ----------
 
-    private static void scoreMoves(Board board, int[] moves, int[] scores, int count) {
+    /** Orders a node's moves: table move, promotions, captures (MVV-LVA), killers, then history. */
+    private void scoreMoves(Board board, int[] moves, int[] scores, int count, int ply, int ttMove) {
+        int side = board.sideToMove().ordinal();
         for (int i = 0; i < count; i++) {
-            scores[i] = moveScore(board, moves[i]);
+            int move = moves[i];
+            int s = captureScore(board, move);
+            if (s == 0 && quietOrdering) {                // a quiet move
+                if (move == killers[ply][0]) {
+                    s = KILLER_1;
+                } else if (move == killers[ply][1]) {
+                    s = KILLER_2;
+                } else {
+                    s = history[side][Move.from(move)][Move.to(move)];
+                }
+            }
+            if (move == ttMove) s = TT_MOVE_SCORE;
+            scores[i] = s;
         }
     }
 
-    /** Promotions first, then captures by MVV-LVA, then quiet moves. */
-    private static int moveScore(Board board, int move) {
+    /** Promotions and captures only (by MVV-LVA); 0 for quiet moves. */
+    private static int captureScore(Board board, int move) {
         int score = 0;
         if (Move.isPromotion(move)) {
-            score += 1500 + 10 * Move.promotionType(move).ordinal();
+            score += PROMOTION_BONUS + 10 * Move.promotionType(move).ordinal();
         }
         if (Move.isCapture(move)) {
             int victim = Move.isEnPassant(move)
                     ? PieceType.PAWN.ordinal()
                     : board.pieceTypeAt(Move.to(move));
             int attacker = board.pieceTypeAt(Move.from(move));
-            score += 1000 + 10 * victim - attacker;
+            score += CAPTURE_BONUS + 10 * victim - attacker;
         }
         return score;
+    }
+
+    /** A quiet move caused a beta cutoff: remember it as a killer and raise its history score. */
+    private void recordCutoff(int side, int ply, int depth, int move) {
+        if (killers[ply][0] != move) {
+            killers[ply][1] = killers[ply][0];
+            killers[ply][0] = move;
+        }
+        int from = Move.from(move);
+        int to = Move.to(move);
+        int value = history[side][from][to] + depth * depth;
+        history[side][from][to] = value;
+        if (value > HISTORY_LIMIT) {
+            for (int[][] s : history) {
+                for (int[] row : s) {
+                    for (int i = 0; i < row.length; i++) row[i] >>= 1;
+                }
+            }
+        }
     }
 
     /** Selection step: moves the best remaining move into position `start`. */
@@ -323,18 +428,23 @@ public final class Searcher {
 
     public static void main(String[] args) {
         Board board = Board.startPosition();
+        SearchConfig[] configs = {SearchConfig.basic(), SearchConfig.exact(20), SearchConfig.strong(20)};
+        String[] names = {"basic ", "exact ", "strong"};
+
         for (int depth = 1; depth <= 6; depth++) {
-            report("plain       ", new Searcher(false, 0), board, depth);
-            report("ordered     ", new Searcher(true, 0), board, depth);
-            report("ordered + TT", new Searcher(true, 20), board, depth);
+            for (int c = 0; c < configs.length; c++) {
+                report(names[c], new Searcher(configs[c]), board, depth);
+            }
         }
-        for (long ms : new long[] {100, 1000, 3000}) {
-            long start = System.nanoTime();
-            SearchResult r = new Searcher().searchTimed(board, MAX_PLY - 1, ms);
-            double elapsed = (System.nanoTime() - start) / 1e6;
-            System.out.printf("timed %d ms: depth %d, best %s, score %d, nodes %,d, %.0f ms, %.2f M nodes/s%n",
-                    ms, r.depth(), Move.toUci(r.bestMove()), r.score(), r.nodes(),
-                    elapsed, r.nodes() / (elapsed / 1000.0) / 1e6);
+        for (long ms : new long[] {1000, 3000}) {
+            for (int c = 1; c < configs.length; c++) {
+                long start = System.nanoTime();
+                SearchResult r = new Searcher(configs[c]).searchTimed(board, MAX_PLY - 1, ms);
+                double elapsed = (System.nanoTime() - start) / 1e6;
+                System.out.printf("%s timed %d ms: depth %d, best %s, score %d, nodes %,d, %.2f M nodes/s%n",
+                        names[c], ms, r.depth(), Move.toUci(r.bestMove()), r.score(), r.nodes(),
+                        r.nodes() / (elapsed / 1000.0) / 1e6);
+            }
         }
     }
 

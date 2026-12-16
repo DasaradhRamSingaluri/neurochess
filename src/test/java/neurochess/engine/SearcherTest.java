@@ -313,4 +313,52 @@ class SearcherTest {
         assertEquals(first.score(), second.score());
         assertTrue(second.nodes() < first.nodes());
     }
+
+    // ---------- search upgrades ----------
+
+    @Test
+    void strongConfigurationFindsMateInOne() {
+        Board board = Board.fromFen("6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1");
+        SearchResult r = new Searcher(SearchConfig.strong(16)).search(board, 4);
+        assertEquals("a1a8", Move.toUci(r.bestMove()));
+        assertEquals(Searcher.MATE - 1, r.score());
+    }
+
+    @Test
+    void strongConfigurationStillWinsMaterialAndAvoidsPoison() {
+        Searcher strong = new Searcher(SearchConfig.strong(16));
+        Board freeQueen = Board.fromFen("4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1");
+        assertEquals("d1d5", Move.toUci(strong.search(freeQueen, 4).bestMove()));
+
+        strong.newGame();
+        Board poisoned = Board.fromFen("4k3/8/4p3/3p4/8/8/8/3QK3 w - - 0 1");
+        assertNotEquals("d1d5", Move.toUci(strong.search(poisoned, 4).bestMove()));
+    }
+
+    @Test
+    void quietMoveOrderingNeverChangesTheScoreButSavesNodes() {
+        SearchConfig basic = new SearchConfig(true, 0, false, false, false, false);
+        SearchConfig quiet = new SearchConfig(true, 0, true, false, false, false);
+        SearchResult a = new Searcher(basic).search(Board.startPosition(), 5);
+        SearchResult b = new Searcher(quiet).search(Board.startPosition(), 5);
+        assertEquals(a.score(), b.score());
+        assertTrue(b.nodes() < a.nodes(), "quiet ordering " + b.nodes() + " vs basic " + a.nodes());
+    }
+
+    @Test
+    void strongConfigurationSearchesFarFewerNodes() {
+        SearchResult exact = new Searcher(SearchConfig.exact(18)).search(Board.startPosition(), 6);
+        SearchResult strong = new Searcher(SearchConfig.strong(18)).search(Board.startPosition(), 6);
+        assertTrue(strong.nodes() < exact.nodes(),
+                "strong " + strong.nodes() + " vs exact " + exact.nodes());
+        assertNotEquals(Searcher.NO_MOVE, strong.bestMove());
+    }
+
+    @Test
+    void strongConfigurationLeavesTheBoardIntact() {
+        Board board = Board.fromFen(KIWIPETE);
+        new Searcher(SearchConfig.strong(16)).search(board, 5);
+        assertEquals(KIWIPETE, board.toFen());
+    }
+
 }
