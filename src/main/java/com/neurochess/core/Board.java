@@ -189,6 +189,14 @@ public final class Board {
         return hash;
     }
 
+    /** Zobrist key for the en passant file, but only if the side to move has a pawn that can capture there. */
+    private long epKey() {
+        if (enPassantSquare == Square.NONE) return 0L;
+        Side stm = sideToMove;
+        if ((Attacks.pawn(stm.opposite(), enPassantSquare) & pieces(stm, PieceType.PAWN)) == 0) return 0L;
+        return ZOBRIST_EP_FILE[Square.file(enPassantSquare)];
+    }
+
     /** Computes the hash from scratch. Used when loading a FEN; make/unmake update it incrementally. */
     private long computeHash() {
         long h = 0L;
@@ -203,7 +211,7 @@ public final class Board {
             }
         }
         h ^= ZOBRIST_CASTLING[castlingRights];
-        if (enPassantSquare != Square.NONE) h ^= ZOBRIST_EP_FILE[Square.file(enPassantSquare)];
+        h ^= epKey();
         if (sideToMove == Side.BLACK) h ^= ZOBRIST_SIDE;
         return h;
     }
@@ -212,6 +220,56 @@ public final class Board {
         int base = us == Side.WHITE ? 0 : 56;
         long[] keys = ZOBRIST_PIECE[us.ordinal()][PieceType.ROOK.ordinal()];
         hash ^= keys[base + fromFile] ^ keys[base + toFile];
+    }
+
+    /** Light/dark square masks: a1 is a dark square, so dark squares are those with file + rank even. */
+    private static final long DARK_SQUARES = 0xAA55AA55AA55AA55L;
+
+    /**
+     * How many times the current position (same side to move) occurred earlier since the last
+     * pawn move or capture. Only positions reached by moves made on this board are known.
+     */
+    public int repetitionCount() {
+        int count = 0;
+        int limit = Math.min(halfmoveClock, ply);
+        for (int back = 4; back <= limit; back += 2) {   // a repeat needs at least 4 plies
+            if (histHash[ply - back] == hash) count++;
+        }
+        return count;
+    }
+
+    /** True as soon as the current position has occurred at least once before (fast check for search). */
+    public boolean isRepetition() {
+        int limit = Math.min(halfmoveClock, ply);
+        for (int back = 4; back <= limit; back += 2) {
+            if (histHash[ply - back] == hash) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Dead positions: K vs K, K+minor vs K, and bishops only with all bishops on the same colour.
+     * Positions with more than four pieces are never treated as dead.
+     */
+    public boolean isInsufficientMaterial() {
+        if (Long.bitCount(occupancy()) > 4) return false;
+        long knights = 0L;
+        long bishops = 0L;
+        for (Side side : Side.values()) {
+            if (pieces(side, PieceType.PAWN) != 0
+                    || pieces(side, PieceType.ROOK) != 0
+                    || pieces(side, PieceType.QUEEN) != 0) {
+                return false;
+            }
+            knights |= pieces(side, PieceType.KNIGHT);
+            bishops |= pieces(side, PieceType.BISHOP);
+        }
+        int minors = Long.bitCount(knights) + Long.bitCount(bishops);
+        if (minors <= 1) return true;
+        if (knights == 0) {
+            return (bishops & DARK_SQUARES) == 0 || (bishops & ~DARK_SQUARES) == 0;
+        }
+        return false;
     }
 
     /** True if any piece of side `by` attacks square `sq` on the current board. */
@@ -278,6 +336,8 @@ public final class Board {
         histHalfmove[ply] = halfmoveClock;
         histHash[ply] = hash;
 
+        hash ^= epKey();   // remove the old en passant contribution (computed on the old position)
+
         if (flags == Move.EN_PASSANT) {
             int capSq = us == Side.WHITE ? to - 8 : to + 8;
             captured = PieceType.PAWN.ordinal();
@@ -309,14 +369,13 @@ public final class Board {
         castlingRights &= CASTLING_MASK[from] & CASTLING_MASK[to];
         hash ^= ZOBRIST_CASTLING[oldRights] ^ ZOBRIST_CASTLING[castlingRights];
 
-        if (enPassantSquare != Square.NONE) hash ^= ZOBRIST_EP_FILE[Square.file(enPassantSquare)];
         enPassantSquare = flags == Move.DOUBLE_PUSH ? (from + to) / 2 : Square.NONE;
-        if (enPassantSquare != Square.NONE) hash ^= ZOBRIST_EP_FILE[Square.file(enPassantSquare)];
 
         halfmoveClock = (moved == PieceType.PAWN.ordinal() || captured >= 0) ? 0 : halfmoveClock + 1;
         if (us == Side.BLACK) fullmoveNumber++;
         sideToMove = them;
         hash ^= ZOBRIST_SIDE;
+        hash ^= epKey();   // add the new contribution (the new side to move may be able to capture)
     }
 
     public void unmakeMove(int move) {

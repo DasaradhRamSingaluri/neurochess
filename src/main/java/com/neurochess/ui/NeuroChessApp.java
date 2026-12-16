@@ -229,7 +229,10 @@ public class NeuroChessApp extends Application {
     }
 
     private boolean isGameOver() {
-        return legalCount == 0 || board.halfmoveClock() >= 100;
+        return legalCount == 0
+                || board.halfmoveClock() >= 100
+                || board.isInsufficientMaterial()
+                || board.repetitionCount() >= 2;
     }
 
     private int choosePromotion(List<Integer> candidates) {
@@ -466,6 +469,10 @@ public class NeuroChessApp extends Application {
             } else {
                 status.setText("Stalemate. Draw.");
             }
+        } else if (board.isInsufficientMaterial()) {
+            status.setText("Draw: insufficient material.");
+        } else if (board.repetitionCount() >= 2) {
+            status.setText("Draw by threefold repetition.");
         } else if (board.halfmoveClock() >= 100) {
             status.setText("Draw by the fifty-move rule.");
         } else {

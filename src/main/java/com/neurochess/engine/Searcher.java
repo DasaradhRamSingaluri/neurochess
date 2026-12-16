@@ -143,6 +143,9 @@ public final class Searcher {
     private int negamax(Board board, int depth, int ply, int alpha, int beta) {
         if (board.halfmoveClock() >= 100) return 0;      // fifty-move draw
         if (depth == 0) return quiescence(board, ply, alpha, beta);
+        if (board.halfmoveClock() >= 100) return 0;      // fifty-move draw
+        if (board.isRepetition() || board.isInsufficientMaterial()) return 0;   // draw
+        if (depth == 0) return quiescence(board, ply, alpha, beta);
 
         nodes++;
         if (timeIsUp()) stopped = true;

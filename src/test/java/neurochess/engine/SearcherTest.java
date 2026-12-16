@@ -54,6 +54,33 @@ class SearcherTest {
         assertEquals(KIWIPETE, board.toFen());
     }
 
+    @Test
+    void losingSideTakesDrawByRepetition() {
+        // Black is a queen up, so every normal move for White scores about -900.
+        // White can repeat an earlier position instead, which counts as a draw.
+        Board board = Board.fromFen("4k3/8/8/8/8/8/q7/4K3 w - - 0 1");
+        playMoves(board, "e1d1", "a2b2", "d1e1", "b2a2");
+        SearchResult r = new Searcher(true, 0).search(board, 3);
+        assertEquals("e1d1", Move.toUci(r.bestMove()));
+        assertEquals(0, r.score());
+    }
+
+    private static void playMoves(Board board, String... ucis) {
+        for (String uci : ucis) {
+            int[] moves = new int[MoveGenerator.MAX_MOVES];
+            int n = MoveGenerator.generateLegal(board, moves);
+            boolean found = false;
+            for (int i = 0; i < n && !found; i++) {
+                if (Move.toUci(moves[i]).equals(uci)) {
+                    board.makeMove(moves[i]);
+                    found = true;
+                }
+            }
+            assertTrue(found, "illegal move " + uci);
+        }
+    }
+
+
     // ---------- alpha-beta correctness ----------
 
     /**
