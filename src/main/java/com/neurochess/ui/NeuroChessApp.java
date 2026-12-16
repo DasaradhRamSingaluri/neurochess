@@ -6,6 +6,7 @@ import com.neurochess.core.MoveGenerator;
 import com.neurochess.core.PieceType;
 import com.neurochess.core.Side;
 import com.neurochess.core.Square;
+import com.neurochess.engine.SearchConfig;
 import com.neurochess.engine.SearchResult;
 import com.neurochess.engine.Searcher;
 import javafx.application.Application;
@@ -13,53 +14,39 @@ import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
-import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ChoiceDialog;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
+import javafx.scene.input.KeyCode;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.StackPane;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
-import javafx.scene.paint.Color;
-import javafx.scene.shape.Circle;
-import javafx.scene.shape.Rectangle;
-import javafx.scene.text.Font;
-import javafx.scene.text.Text;
 import javafx.stage.Stage;
 
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import com.neurochess.engine.SearchConfig;
 
 public class NeuroChessApp extends Application {
-
-    private static final int SQUARE = 80;
-    private static final int BOARD_PX = SQUARE * 8;
-    private static final int EVAL_WIDTH = 26;
-
-    private static final Color LIGHT = Color.web("#f0d9b5");
-    private static final Color DARK = Color.web("#b58863");
-    private static final Color SELECTED = Color.web("#f6f669", 0.75);
-    private static final Color LAST_MOVE = Color.web("#cdd26a", 0.65);
-    private static final Color CHECK = Color.web("#e53935", 0.70);
-    private static final Color HINT = Color.web("#222222", 0.30);
 
     private static final String MODE_HUMAN = "Human vs Human";
     private static final String MODE_ENGINE = "Human vs Classic engine";
     private static final String[] TIME_LABELS = {"0.5 s", "1 s", "3 s", "5 s"};
     private static final long[] TIME_MS = {500, 1000, 3000, 5000};
 
-    /** Length of the background analysis that drives the evaluation bar in Human vs Human. */
+    /** Length of the background analysis that drives the evaluation gauge in Human vs Human. */
     private static final long ANALYSIS_MS = 600;
+
+    private static final int[] START_COUNTS = {8, 2, 2, 2, 1};      // pawn, knight, bishop, rook, queen
+    private static final int[] PIECE_VALUES = {1, 3, 3, 5, 9};
 
     // ---------- game state (touched only on the JavaFX thread) ----------
     private Board board = Board.startPosition();
@@ -67,9 +54,9 @@ public class NeuroChessApp extends Application {
     private final int[] legalMoves = new int[MoveGenerator.MAX_MOVES];
     private int legalCount;
     private int selected = Square.NONE;
+    private boolean manualFlip;
 
     // ---------- engine ----------
-    //private final Searcher engine = new Searcher();
     private final Searcher engine = new Searcher(SearchConfig.strong(22));
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "neurochess-engine");
@@ -80,25 +67,40 @@ public class NeuroChessApp extends Application {
     private int searchId;     // bumped whenever a running search becomes irrelevant
 
     // ---------- widgets ----------
-    private final GridPane grid = new GridPane();
+    private final BoardView boardView = new BoardView();
     private final Label status = new Label();
-    private final Label engineInfo = new Label();
-    private final Rectangle evalWhite = new Rectangle(EVAL_WIDTH, BOARD_PX / 2.0);
     private final Label evalLabel = new Label("0.00");
+    private final Label engineInfo = new Label();
+    private final Label material = new Label("Material: even");
+    private final CapturedPanel fallenWhite = new CapturedPanel();
+    private final CapturedPanel fallenBlack = new CapturedPanel();
     private final ComboBox<String> modeBox = new ComboBox<>();
     private final ComboBox<String> sideBox = new ComboBox<>();
     private final ComboBox<String> timeBox = new ComboBox<>();
     private final ObservableList<String> moveRows = FXCollections.observableArrayList();
     private final ListView<String> moveList = new ListView<>(moveRows);
 
+    private Stage stage;
+    private String cssUrl;
+
     @Override
     public void start(Stage stage) {
-        Label title = new Label("NeuroChess");
-        title.setStyle("-fx-font-size: 22px; -fx-font-weight: bold;");
+        this.stage = stage;
 
-        status.setStyle("-fx-font-size: 15px; -fx-font-weight: bold;");
+        Label title = new Label("NEUROCHESS");
+        title.getStyleClass().add("title");
+        Label subtitle = new Label("~ Kingdom of Pixels ~");
+        subtitle.getStyleClass().add("subtitle");
+
+        status.getStyleClass().add("status");
         status.setWrapText(true);
+        status.setMinHeight(48);
+        status.setMaxWidth(Double.MAX_VALUE);
+        evalLabel.getStyleClass().add("eval");
+        engineInfo.getStyleClass().add("info");
         engineInfo.setWrapText(true);
+        engineInfo.setMinHeight(32);
+        material.getStyleClass().add("info");
 
         modeBox.getItems().addAll(MODE_HUMAN, MODE_ENGINE);
         modeBox.setValue(MODE_ENGINE);
@@ -118,35 +120,64 @@ public class NeuroChessApp extends Application {
         undo.setOnAction(e -> undo());
         Button newGame = new Button("New game");
         newGame.setOnAction(e -> newGame());
+        Button flip = new Button("Flip");
+        flip.setOnAction(e -> flipBoard());
 
-        moveList.setPrefHeight(260);
+        moveList.getStyleClass().add("moves");
+        moveList.setMinHeight(90);
+        VBox.setVgrow(moveList, Priority.ALWAYS);
 
-        VBox panel = new VBox(10,
-                title, status, engineInfo,
-                new Label("Mode"), modeBox, sideBox,
-                new Label("Engine think time"), timeBox,
-                new HBox(8, undo, newGame),
-                new Label("Moves"), moveList);
+        VBox panel = new VBox(8,
+                title, subtitle, status, evalLabel, engineInfo,
+                section("Mode"), modeBox, sideBox,
+                section("Engine think time"), timeBox,
+                new HBox(6, undo, newGame, flip),
+                material,
+                section("Fallen (White)"), fallenWhite,
+                section("Fallen (Black)"), fallenBlack,
+                section("Chronicle"), moveList);
+        panel.getStyleClass().add("panel");
         panel.setPadding(new Insets(12));
-        panel.setPrefWidth(260);
+        panel.setPrefWidth(310);
+        panel.setMinWidth(290);
 
-        Rectangle evalBg = new Rectangle(EVAL_WIDTH, BOARD_PX, Color.web("#3a3a3a"));
-        evalWhite.setFill(Color.web("#f2f2f2"));
-        StackPane evalBar = new StackPane(evalBg, evalWhite);
-        VBox evalBox = new VBox(4, evalBar, evalLabel);
-        evalBox.setAlignment(Pos.TOP_CENTER);
-        evalBox.setPadding(new Insets(0, 8, 0, 0));
+        boardView.setOnSquareClick(this::onSquareClicked);
+        boardView.setClickablePredicate(this::isClickable);
 
         BorderPane root = new BorderPane();
-        root.setCenter(new HBox(evalBox, grid));
+        root.getStyleClass().add("root-pane");
+        root.setCenter(boardView);
         root.setRight(panel);
         root.setPadding(new Insets(8));
 
+        Scene scene = new Scene(root, 1180, 820);
+        URL css = getClass().getResource("/medieval.css");
+        if (css != null) {
+            cssUrl = css.toExternalForm();
+            scene.getStylesheets().add(cssUrl);
+        } else {
+            System.out.println("medieval.css not found: put it in src/main/resources and rebuild.");
+        }
+        scene.setOnKeyPressed(e -> {
+            if (e.getCode() == KeyCode.F11) {
+                stage.setFullScreen(!stage.isFullScreen());
+            } else if (e.isControlDown() && e.getCode() == KeyCode.Z) {
+                undo();
+            } else if (e.isControlDown() && e.getCode() == KeyCode.N) {
+                newGame();
+            } else if (e.isControlDown() && e.getCode() == KeyCode.F) {
+                flipBoard();
+            }
+        });
+
         refresh();
 
-        stage.setTitle("NeuroChess");
-        stage.setScene(new Scene(root));
-        stage.setResizable(false);
+        stage.setTitle("NeuroChess - Kingdom of Pixels");
+        stage.setMinWidth(980);
+        stage.setMinHeight(700);
+        stage.setResizable(true);                 // enables the minimize and maximize buttons
+        stage.setFullScreenExitHint("Press Esc to leave fullscreen");
+        stage.setScene(scene);
         stage.show();
     }
 
@@ -154,6 +185,12 @@ public class NeuroChessApp extends Application {
     public void stop() {
         engine.stop();
         executor.shutdownNow();
+    }
+
+    private Label section(String text) {
+        Label label = new Label(text.toUpperCase(Locale.ROOT));
+        label.getStyleClass().add("section");
+        return label;
     }
 
     // ---------- mode helpers ----------
@@ -171,7 +208,14 @@ public class NeuroChessApp extends Application {
     }
 
     private boolean flipped() {
-        return vsEngine() && humanSide() == Side.BLACK;
+        boolean automatic = vsEngine() && humanSide() == Side.BLACK;
+        return automatic != manualFlip;
+    }
+
+    private void flipBoard() {
+        manualFlip = !manualFlip;
+        selected = Square.NONE;
+        updateBoardView();
     }
 
     // ---------- game flow ----------
@@ -189,20 +233,30 @@ public class NeuroChessApp extends Application {
         }
 
         selected = (ownPieceAt(sq) && hasMovesFrom(sq)) ? sq : Square.NONE;
-        renderBoard();
+        updateBoardView();
+    }
+
+    private boolean isClickable(int sq) {
+        if (isGameOver() || thinking || engineToMove()) return false;
+        if (selected != Square.NONE && isLegalTarget(sq)) return true;
+        return ownPieceAt(sq) && hasMovesFrom(sq);
     }
 
     private void play(int move) {
         cancelSearch();                       // any running analysis is about the old position
+        int from = Move.from(move);
+        int to = Move.to(move);
         board.makeMove(move);
         moveHistory.add(move);
         selected = Square.NONE;
+        boardView.animate(from, to, board.pieceCharAt(to));
         refresh();
     }
 
     private void undo() {
         if (moveHistory.isEmpty()) return;
         cancelSearch();
+        boardView.cancelAnimation();
         undoOne();
         if (vsEngine() && engineToMove() && !moveHistory.isEmpty()) undoOne();   // back to the human's turn
         selected = Square.NONE;
@@ -215,10 +269,12 @@ public class NeuroChessApp extends Application {
 
     private void newGame() {
         cancelSearch();
+        boardView.cancelAnimation();
         board = Board.startPosition();
         moveHistory.clear();
         selected = Square.NONE;
-        executor.submit(engine::newGame);   // runs after any cancelled search ends
+        manualFlip = false;
+        executor.submit(engine::newGame);     // runs after any cancelled search ends
         setEval(0, 0.5, "0.00");
         engineInfo.setText("");
         refresh();
@@ -241,6 +297,7 @@ public class NeuroChessApp extends Application {
         ChoiceDialog<String> dialog = new ChoiceDialog<>("Queen", "Queen", "Rook", "Bishop", "Knight");
         dialog.setTitle("Promotion");
         dialog.setHeaderText("Promote the pawn to:");
+        if (cssUrl != null) dialog.getDialogPane().getStylesheets().add(cssUrl);
         Optional<String> choice = dialog.showAndWait();
         if (choice.isEmpty()) return -1;
         PieceType type = PieceType.valueOf(choice.get().toUpperCase(Locale.ROOT));
@@ -269,7 +326,7 @@ public class NeuroChessApp extends Application {
                 ? TIME_MS[Math.max(0, timeBox.getSelectionModel().getSelectedIndex())]
                 : ANALYSIS_MS;
 
-        if (engineMove) status.setText("Engine is thinking...");
+        if (engineMove) status.setText("The engine ponders...");
         executor.submit(() -> {
             SearchResult result = engine.searchTimed(searchBoard, 30, millis);
             Platform.runLater(() -> onSearchFinished(id, result, mover, engineMove));
@@ -284,7 +341,7 @@ public class NeuroChessApp extends Application {
         if (engineMove) play(result.bestMove());
     }
 
-    /** When the game is over, the bar shows the result instead of an evaluation. */
+    /** When the game is over, the gauge shows the result instead of an evaluation. */
     private void showGameEndEval() {
         Side stm = board.sideToMove();
         if (legalCount == 0 && board.isInCheck(stm)) {
@@ -314,7 +371,7 @@ public class NeuroChessApp extends Application {
     }
 
     private void setEval(int whiteCp, double whiteFraction, String text) {
-        evalWhite.setHeight(BOARD_PX * whiteFraction);
+        boardView.setEvalFraction(whiteFraction);
         evalLabel.setText(text);
     }
 
@@ -349,22 +406,19 @@ public class NeuroChessApp extends Application {
         return c != '.' && Character.isUpperCase(c) == (board.sideToMove() == Side.WHITE);
     }
 
-    // ---------- rendering ----------
+    // ---------- refreshing the screen ----------
 
     private void refresh() {
         legalCount = MoveGenerator.generateLegal(board, legalMoves);
-        renderBoard();
+        updateBoardView();
         updateStatus();
         updateMoveList();
+        updateFallen();
         if (isGameOver()) showGameEndEval();
         maybeStartSearch();
     }
 
-    private void renderBoard() {
-        grid.getChildren().clear();
-        boolean flip = flipped();
-        StackPane.setAlignment(evalWhite, flip ? Pos.TOP_CENTER : Pos.BOTTOM_CENTER);
-
+    private void updateBoardView() {
         int lastFrom = Square.NONE;
         int lastTo = Square.NONE;
         if (!moveHistory.isEmpty()) {
@@ -373,113 +427,27 @@ public class NeuroChessApp extends Application {
             lastTo = Move.to(last);
         }
         Side stm = board.sideToMove();
-        int checkedKing = board.isInCheck(stm) ? board.kingSquare(stm) : Square.NONE;
-
-        for (int row = 0; row < 8; row++) {
-            for (int col = 0; col < 8; col++) {
-                int file = flip ? 7 - col : col;
-                int rank = flip ? row : 7 - row;
-                int sq = Square.of(file, rank);
-                boolean darkSquare = (file + rank) % 2 == 0;
-                StackPane cell = new StackPane();
-
-                Rectangle base = new Rectangle(SQUARE, SQUARE);
-                base.setFill(darkSquare ? DARK : LIGHT);
-                cell.getChildren().add(base);
-
-                if (sq == lastFrom || sq == lastTo) cell.getChildren().add(overlay(LAST_MOVE));
-                if (sq == checkedKing) cell.getChildren().add(overlay(CHECK));
-                if (sq == selected) cell.getChildren().add(overlay(SELECTED));
-
-                if (row == 7) {
-                    cell.getChildren().add(coordinate(String.valueOf((char) ('a' + file)),
-                            Pos.BOTTOM_RIGHT, darkSquare));
-                }
-                if (col == 0) {
-                    cell.getChildren().add(coordinate(String.valueOf(rank + 1),
-                            Pos.TOP_LEFT, darkSquare));
-                }
-
-                char piece = board.pieceCharAt(sq);
-                if (piece != '.') cell.getChildren().add(pieceText(piece));
-
-                if (selected != Square.NONE && isLegalTarget(sq)) {
-                    cell.getChildren().add(hint(piece != '.'));
-                }
-
-                cell.setAlignment(Pos.CENTER);
-                final int clicked = sq;
-                cell.setOnMouseClicked(e -> onSquareClicked(clicked));
-                grid.add(cell, col, row);
-            }
-        }
-    }
-
-    private Text coordinate(String label, Pos position, boolean onDarkSquare) {
-        Text t = new Text(label);
-        t.setFont(Font.font(11));
-        t.setFill(onDarkSquare ? LIGHT : DARK);
-        t.setMouseTransparent(true);
-        StackPane.setAlignment(t, position);
-        StackPane.setMargin(t, new Insets(2, 4, 2, 4));
-        return t;
-    }
-
-    private Rectangle overlay(Color color) {
-        Rectangle r = new Rectangle(SQUARE, SQUARE);
-        r.setFill(color);
-        return r;
-    }
-
-    private Circle hint(boolean capture) {
-        Circle c = new Circle(capture ? 36 : 12);
-        if (capture) {
-            c.setFill(Color.TRANSPARENT);
-            c.setStroke(HINT);
-            c.setStrokeWidth(6);
-        } else {
-            c.setFill(HINT);
-        }
-        c.setMouseTransparent(true);
-        return c;
-    }
-
-    private Text pieceText(char piece) {
-        String glyph = switch (Character.toLowerCase(piece)) {
-            case 'k' -> "\u265A";
-            case 'q' -> "\u265B";
-            case 'r' -> "\u265C";
-            case 'b' -> "\u265D";
-            case 'n' -> "\u265E";
-            default -> "\u265F";
-        };
-        Text text = new Text(glyph);
-        text.setFont(new Font("Segoe UI Symbol", 54));
-        boolean white = Character.isUpperCase(piece);
-        text.setFill(white ? Color.WHITE : Color.BLACK);
-        text.setStroke(Color.BLACK);
-        text.setStrokeWidth(white ? 1.2 : 0.3);
-        text.setMouseTransparent(true);
-        return text;
+        int checkSquare = board.isInCheck(stm) ? board.kingSquare(stm) : Square.NONE;
+        boardView.setView(board, flipped(), selected, legalMoves, legalCount, lastFrom, lastTo, checkSquare);
     }
 
     private void updateStatus() {
         Side stm = board.sideToMove();
         if (legalCount == 0) {
             if (board.isInCheck(stm)) {
-                status.setText("Checkmate. " + (stm == Side.WHITE ? "Black" : "White") + " wins.");
+                status.setText("Checkmate! " + (stm == Side.WHITE ? "Black" : "White") + " wins the realm.");
             } else {
-                status.setText("Stalemate. Draw.");
+                status.setText("Stalemate. The battle is a draw.");
             }
         } else if (board.isInsufficientMaterial()) {
-            status.setText("Draw: insufficient material.");
+            status.setText("Draw: too few pieces remain.");
         } else if (board.repetitionCount() >= 2) {
             status.setText("Draw by threefold repetition.");
         } else if (board.halfmoveClock() >= 100) {
             status.setText("Draw by the fifty-move rule.");
         } else {
             status.setText((stm == Side.WHITE ? "White" : "Black") + " to move"
-                    + (board.isInCheck(stm) ? " (check)" : ""));
+                    + (board.isInCheck(stm) ? " (check!)" : ""));
         }
     }
 
@@ -497,6 +465,34 @@ public class NeuroChessApp extends Application {
         }
         if (row.length() > 0) moveRows.add(row.toString());
         if (!moveRows.isEmpty()) moveList.scrollTo(moveRows.size() - 1);
+    }
+
+    private void updateFallen() {
+        fallenWhite.show(true, missing(Side.WHITE));
+        fallenBlack.show(false, missing(Side.BLACK));
+        int diff = balance();
+        material.setText(diff == 0
+                ? "Material: even"
+                : "Material: " + (diff > 0 ? "White" : "Black") + " +" + Math.abs(diff));
+    }
+
+    private int[] missing(Side side) {
+        PieceType[] types = PieceType.values();
+        int[] result = new int[5];
+        for (int t = 0; t < 5; t++) {
+            result[t] = Math.max(0, START_COUNTS[t] - Long.bitCount(board.pieces(side, types[t])));
+        }
+        return result;
+    }
+
+    private int balance() {
+        PieceType[] types = PieceType.values();
+        int sum = 0;
+        for (int t = 0; t < 5; t++) {
+            sum += PIECE_VALUES[t] * (Long.bitCount(board.pieces(Side.WHITE, types[t]))
+                    - Long.bitCount(board.pieces(Side.BLACK, types[t])));
+        }
+        return sum;
     }
 
     public static void main(String[] args) {
