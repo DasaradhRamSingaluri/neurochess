@@ -8,105 +8,123 @@ import javafx.scene.paint.Color;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Hand-drawn 12x12 pixel-art chess pieces, rendered to cached images at integer scales. */
+/** Hand-drawn 16x16 pixel-art chess pieces, recoloured by the active theme and cached per scale. */
 final class PixelSprites {
     private PixelSprites() {}
 
-    static final int SIZE = 12;
+    static final int SIZE = 16;
 
-    // '.' transparent, '#' outline, 'o' body, 'h' highlight. The ground line is row 10.
+    // '.' transparent, '#' outline, 'o' body, 'h' highlight. The ground line is row 14.
     private static final String[] PAWN = {
-            "............",
-            "............",
-            "....####....",
-            "...#oooo#...",
-            "...#ohoo#...",
-            "...#oooo#...",
-            "....####....",
-            "....#oo#....",
-            "...#oooo#...",
-            "..#oooooo#..",
-            "..########..",
-            "............"
+            "................",
+            "................",
+            "................",
+            "......####......",
+            ".....#ohoo#.....",
+            ".....#oooo#.....",
+            ".....#oooo#.....",
+            "......####......",
+            "......#oo#......",
+            ".....#oooo#.....",
+            "....#oooooo#....",
+            ".....#oooo#.....",
+            "....#oooooo#....",
+            "...#oooooooo#...",
+            "...##########...",
+            "................"
     };
     private static final String[] ROOK = {
-            "............",
-            "..##.##.##..",
-            "..#o#oo#o#..",
-            "..########..",
-            "...#oooo#...",
-            "...#ohoo#...",
-            "...#oooo#...",
-            "...#oooo#...",
-            "..#oooooo#..",
-            "..#oooooo#..",
-            ".##########.",
-            "............"
+            "................",
+            "..###.####.###..",
+            "..#o#.#oo#.#o#..",
+            "..#oo######oo#..",
+            "..############..",
+            "...#oooooooo#...",
+            "....#ohoooo#....",
+            "....#oooooo#....",
+            "....#oooooo#....",
+            "....#oooooo#....",
+            "....#oooooo#....",
+            "...#oooooooo#...",
+            "..#oooooooooo#..",
+            "..############..",
+            ".##############.",
+            "................"
     };
     private static final String[] KNIGHT = {
-            "............",
-            "............",
-            "....##......",
-            "...#oo##....",
-            "..#oooooo#..",
-            ".#ohoo#ooo#.",
-            ".#oooo#ooo#.",
-            "..#oo#oooo#.",
-            "...##oooo#..",
-            "..#oooooo#..",
-            ".##########.",
-            "............"
+            "................",
+            ".......##.......",
+            "......#oo#......",
+            ".....#oooo##....",
+            "....#ohooooo#...",
+            "...#oo#oooo#o#..",
+            "..#oooooooo#o#..",
+            ".#o#ooooooo#o#..",
+            ".##oooooooo#o#..",
+            "...#ooooooooo#..",
+            "....#ooooooo#...",
+            "....#ooooooo#...",
+            "...#ooooooooo#..",
+            "..#oooooooooo#..",
+            "..############..",
+            "................"
     };
     private static final String[] BISHOP = {
-            ".....#......",
-            ".....##.....",
-            "....#oo#....",
-            "...#oooo#...",
-            "...#ohoo#...",
-            "...#ooo##...",
-            "....#oo#....",
-            "...#oooo#...",
-            "..#oooooo#..",
-            "..########..",
-            ".##########.",
-            "............"
+            ".......##.......",
+            "......####......",
+            ".....#oooo#.....",
+            "....#ooohoo#....",
+            "....#oooooo#....",
+            "....#ooo##oo#...",
+            ".....#oooo#.....",
+            ".....#oooo#.....",
+            "......#oo#......",
+            ".....#oooo#.....",
+            "....#oooooo#....",
+            "...#oooooooo#...",
+            "..############..",
+            "..#oooooooooo#..",
+            ".##############.",
+            "................"
     };
     private static final String[] QUEEN = {
-            ".#..#..#..#.",
-            ".#..#..#..#.",
-            ".#oooooooo#.",
-            ".#ohoooooo#.",
-            "..#oooooo#..",
-            "...#oooo#...",
-            "...#oooo#...",
-            "..#oooooo#..",
-            ".#oooooooo#.",
-            ".#oooooooo#.",
-            ".##########.",
-            "............"
+            ".##..##..##..##.",
+            ".##..##..##..##.",
+            ".##############.",
+            ".#ohoooooooooo#.",
+            "..#oooooooooo#..",
+            "...#oooooooo#...",
+            "....#oooooo#....",
+            "....#oooooo#....",
+            "....#oooooo#....",
+            "...#oooooooo#...",
+            "..#oooooooooo#..",
+            "..############..",
+            ".#oooooooooooo#.",
+            ".#oooooooooooo#.",
+            ".##############.",
+            "................"
     };
     private static final String[] KING = {
-            ".....##.....",
-            "....####....",
-            ".....##.....",
-            "...#oooo#...",
-            "..#oohooo#..",
-            "..#oooooo#..",
-            "...#oooo#...",
-            "...#oooo#...",
-            "..#oooooo#..",
-            ".#oooooooo#.",
-            ".##########.",
-            "............"
+            ".......##.......",
+            ".....######.....",
+            ".......##.......",
+            "...##########...",
+            "..#ohoooooooo#..",
+            "..#oooooooooo#..",
+            "...#oooooooo#...",
+            "....#oooooo#....",
+            "....#oooooo#....",
+            "....#oooooo#....",
+            "...#oooooooo#...",
+            "..#oooooooooo#..",
+            "..############..",
+            ".#oooooooooooo#.",
+            ".##############.",
+            "................"
     };
 
-    // Palettes: outline, body, highlight, shade
-    private static final int[] LIGHT_SIDE = {
-            argb("#3a2410"), argb("#efe0b4"), argb("#ffffff"), argb("#c4a965")};
-    private static final int[] DARK_SIDE = {
-            argb("#12060a"), argb("#7c1d2c"), argb("#d4586a"), argb("#4a0e18")};
-
-    private static final Map<Integer, Image> CACHE = new HashMap<>();
+    private static final Map<String, Image> CACHE = new HashMap<>();
 
     static String[] rows(char type) {
         return switch (Character.toLowerCase(type)) {
@@ -120,13 +138,22 @@ final class PixelSprites {
         };
     }
 
-    /** Uppercase = the light (white) side, lowercase = the dark (black) side. */
-    static Image image(char piece, int scale) {
+    /** Uppercase = the light (white) side, lowercase = the dark (black) side. Each pixel becomes scale x scale device pixels. */
+    static Image image(char piece, int scale, Theme theme) {
         boolean light = Character.isUpperCase(piece);
         char type = Character.toLowerCase(piece);
-        int key = (light ? 1 : 0) | (type << 1) | (scale << 10);
-        return CACHE.computeIfAbsent(key,
-                k -> render(rows(type), light ? LIGHT_SIDE : DARK_SIDE, scale));
+        String key = theme.id() + ':' + piece + ':' + scale;
+        return CACHE.computeIfAbsent(key, k -> render(rows(type), palette(theme, light), scale));
+    }
+
+    private static int[] palette(Theme theme, boolean light) {
+        String side = light ? "white-" : "black-";
+        return new int[] {
+                argb(theme.color(side + "outline")),
+                argb(theme.color(side + "body")),
+                argb(theme.color(side + "highlight")),
+                argb(theme.color(side + "shade"))
+        };
     }
 
     private static Image render(String[] rows, int[] palette, int scale) {
@@ -156,9 +183,8 @@ final class PixelSprites {
         return image;
     }
 
-    private static int argb(String hex) {
-        Color c = Color.web(hex);
-        return 0xFF000000
+    private static int argb(Color c) {
+        return ((int) Math.round(c.getOpacity() * 255) << 24)
                 | ((int) Math.round(c.getRed() * 255) << 16)
                 | ((int) Math.round(c.getGreen() * 255) << 8)
                 | (int) Math.round(c.getBlue() * 255);

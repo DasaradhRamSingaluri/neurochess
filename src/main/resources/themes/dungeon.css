@@ -1,0 +1,98 @@
+/* NeuroChess theme: Dungeon. This file is also the fallback for any value another theme leaves out. */
+
+.root {
+    -nc-name: "Dungeon";
+    -nc-title-text: "NEUROCHESS";
+    -nc-subtitle-text: "~ Kingdom of Pixels ~";
+
+    /* ---- side panel ---- */
+    -nc-window-bg: #14100c;
+    -nc-panel-bg: #2a1b0f;
+    -nc-border-light: #e2b93b;
+    -nc-border-dark: #7a5a14;
+    -nc-text: #f1e2b5;
+    -nc-text-dim: #b8995a;
+    -nc-accent: #e2b93b;
+    -nc-title: #e2b93b;
+    -nc-status-bg: #1a110a;
+    -nc-status-text: #ffffff;
+    -nc-eval-text: #7dffb0;
+    -nc-button-bg: #5b3a1e;
+    -nc-button-text: #f1e2b5;
+    -nc-button-hover: #7a4e28;
+    -nc-button-pressed: #3f2713;
+    -nc-field-bg: #4a2f1a;
+    -nc-field-button: #6a4424;
+    -nc-popup-bg: #2a1b0f;
+    -nc-popup-hover: #7a4e28;
+    -nc-list-bg: #e8d7a8;
+    -nc-list-alt: #dcc78d;
+    -nc-list-text: #2b1b0e;
+    -nc-list-border: #7a5a14;
+    -nc-scroll-bg: #1a110a;
+    -nc-scroll-thumb: #7a5a14;
+    -nc-dialog-header: #3b2412;
+
+    /* ---- board: background wall ("brick" or "grid") ---- */
+    -nc-wall-style: "brick";
+    -nc-wall-1: #2b2420;
+    -nc-wall-2: #332b26;
+    -nc-wall-3: #262019;
+    -nc-wall-4: #3a312a;
+    -nc-wall-line: #14100d;
+    -nc-wall-light: #4a3f36;
+    -nc-wall-glow: rgba(255, 170, 60, 0.10);
+    -nc-wall-vignette: rgba(0, 0, 0, 0.62);
+
+    /* ---- board: frame, inlay and corner studs ---- */
+    -nc-frame: #4a2c16;
+    -nc-frame-grain-light: #5e3a1e;
+    -nc-frame-grain-dark: #33200f;
+    -nc-frame-outline: #1b0e05;
+    -nc-frame-stripe: rgba(0, 0, 0, 0);
+    -nc-inlay: #e2b93b;
+    -nc-inlay-dark: #8a6a14;
+    -nc-stud: #e2b93b;
+    -nc-stud-light: #fff0a8;
+    -nc-stud-dark: #8a6a14;
+    -nc-stud-glow: rgba(0, 0, 0, 0);
+
+    /* ---- board: tiles (noise 0-1 = speckle strength, cracks 0 or 1) ---- */
+    -nc-tile-light: #cdbb92;
+    -nc-tile-dark: #7a6446;
+    -nc-tile-noise: 1;
+    -nc-tile-cracks: 1;
+    -nc-tile-inset: rgba(0, 0, 0, 0);
+    -nc-tile-bevel-light: rgba(255, 255, 255, 0.18);
+    -nc-tile-bevel-dark: rgba(0, 0, 0, 0.22);
+
+    /* ---- board: highlights ---- */
+    -nc-last-move: rgba(255, 214, 64, 0.35);
+    -nc-selected: rgba(255, 235, 120, 0.45);
+    -nc-selected-border: #e2b93b;
+    -nc-check: rgba(220, 40, 40, 0.55);
+    -nc-check-border: #ff4646;
+    -nc-hint: rgba(70, 230, 130, 0.95);
+    -nc-hint-outline: rgba(8, 60, 30, 0.9);
+    -nc-capture-hint: rgba(255, 80, 60, 0.95);
+    -nc-hover: rgba(255, 255, 255, 0.6);
+
+    /* ---- board: evaluation gauge, coordinates, shadows ---- */
+    -nc-eval-light: #f4e6bd;
+    -nc-eval-dark: #17100a;
+    -nc-eval-mid: #e2b93b;
+    -nc-eval-gleam: rgba(255, 255, 255, 0.22);
+    -nc-coord: #f1e2b5;
+    -nc-coord-shadow: #1b0e05;
+    -nc-piece-shadow: rgba(0, 0, 0, 0.35);
+
+    /* ---- pieces: outline, body, highlight, shade ---- */
+    -nc-white-outline: #3a2410;
+    -nc-white-body: #efe0b4;
+    -nc-white-highlight: #ffffff;
+    -nc-white-shade: #c4a965;
+    -nc-black-outline: #12060a;
+    -nc-black-body: #7c1d2c;
+    -nc-black-highlight: #d4586a;
+    -nc-black-shade: #4a0e18;
+}

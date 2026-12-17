@@ -27,13 +27,13 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 
-import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.prefs.Preferences;
 
 public class NeuroChessApp extends Application {
 
@@ -66,8 +66,15 @@ public class NeuroChessApp extends Application {
     private boolean thinking;
     private int searchId;     // bumped whenever a running search becomes irrelevant
 
+    // ---------- themes ----------
+    private final Preferences prefs = Preferences.userNodeForPackage(NeuroChessApp.class);
+    private List<Theme> themes;
+    private List<String> stylesheets = List.of();
+
     // ---------- widgets ----------
     private final BoardView boardView = new BoardView();
+    private final Label title = new Label();
+    private final Label subtitle = new Label();
     private final Label status = new Label();
     private final Label evalLabel = new Label("0.00");
     private final Label engineInfo = new Label();
@@ -77,21 +84,20 @@ public class NeuroChessApp extends Application {
     private final ComboBox<String> modeBox = new ComboBox<>();
     private final ComboBox<String> sideBox = new ComboBox<>();
     private final ComboBox<String> timeBox = new ComboBox<>();
+    private final ComboBox<Theme> themeBox = new ComboBox<>();
     private final ObservableList<String> moveRows = FXCollections.observableArrayList();
     private final ListView<String> moveList = new ListView<>(moveRows);
 
     private Stage stage;
-    private String cssUrl;
+    private Scene scene;
 
     @Override
     public void start(Stage stage) {
         this.stage = stage;
+        themes = ThemeManager.loadAll();
 
-        Label title = new Label("NEUROCHESS");
         title.getStyleClass().add("title");
-        Label subtitle = new Label("~ Kingdom of Pixels ~");
         subtitle.getStyleClass().add("subtitle");
-
         status.getStyleClass().add("status");
         status.setWrapText(true);
         status.setMinHeight(48);
@@ -116,6 +122,16 @@ public class NeuroChessApp extends Application {
         modeBox.setOnAction(e -> newGame());      // handlers are attached after the initial values
         sideBox.setOnAction(e -> newGame());
 
+        Theme initial = themes.get(0);
+        String saved = prefs.get("theme", initial.id());
+        for (Theme t : themes) {
+            if (t.id().equals(saved)) initial = t;
+        }
+        themeBox.getItems().addAll(themes);
+        themeBox.setValue(initial);
+        themeBox.setMaxWidth(Double.MAX_VALUE);
+        themeBox.setOnAction(e -> applyTheme(themeBox.getValue()));
+
         Button undo = new Button("Undo");
         undo.setOnAction(e -> undo());
         Button newGame = new Button("New game");
@@ -131,6 +147,7 @@ public class NeuroChessApp extends Application {
                 title, subtitle, status, evalLabel, engineInfo,
                 section("Mode"), modeBox, sideBox,
                 section("Engine think time"), timeBox,
+                section("Theme"), themeBox,
                 new HBox(6, undo, newGame, flip),
                 material,
                 section("Fallen (White)"), fallenWhite,
@@ -150,14 +167,7 @@ public class NeuroChessApp extends Application {
         root.setRight(panel);
         root.setPadding(new Insets(8));
 
-        Scene scene = new Scene(root, 1180, 820);
-        URL css = getClass().getResource("/medieval.css");
-        if (css != null) {
-            cssUrl = css.toExternalForm();
-            scene.getStylesheets().add(cssUrl);
-        } else {
-            System.out.println("medieval.css not found: put it in src/main/resources and rebuild.");
-        }
+        scene = new Scene(root, 1180, 860);
         scene.setOnKeyPressed(e -> {
             if (e.getCode() == KeyCode.F11) {
                 stage.setFullScreen(!stage.isFullScreen());
@@ -170,11 +180,12 @@ public class NeuroChessApp extends Application {
             }
         });
 
+        applyTheme(initial);
         refresh();
 
-        stage.setTitle("NeuroChess - Kingdom of Pixels");
+        stage.setTitle("NeuroChess");
         stage.setMinWidth(980);
-        stage.setMinHeight(700);
+        stage.setMinHeight(740);
         stage.setResizable(true);                 // enables the minimize and maximize buttons
         stage.setFullScreenExitHint("Press Esc to leave fullscreen");
         stage.setScene(scene);
@@ -191,6 +202,25 @@ public class NeuroChessApp extends Application {
         Label label = new Label(text.toUpperCase(Locale.ROOT));
         label.getStyleClass().add("section");
         return label;
+    }
+
+    // ---------- themes ----------
+
+    private void applyTheme(Theme theme) {
+        if (theme == null) return;
+        List<String> sheets = new ArrayList<>();
+        sheets.add(ThemeManager.baseCssUrl());
+        sheets.add(themes.get(0).cssUrl());                 // the default theme fills in whatever a theme leaves out
+        if (theme != themes.get(0)) sheets.add(theme.cssUrl());
+        stylesheets = sheets;
+        scene.getStylesheets().setAll(sheets);
+
+        title.setText(theme.text("title-text"));
+        subtitle.setText(theme.text("subtitle-text"));
+        boardView.setTheme(theme);
+        fallenWhite.setTheme(theme);
+        fallenBlack.setTheme(theme);
+        prefs.put("theme", theme.id());
     }
 
     // ---------- mode helpers ----------
@@ -297,7 +327,7 @@ public class NeuroChessApp extends Application {
         ChoiceDialog<String> dialog = new ChoiceDialog<>("Queen", "Queen", "Rook", "Bishop", "Knight");
         dialog.setTitle("Promotion");
         dialog.setHeaderText("Promote the pawn to:");
-        if (cssUrl != null) dialog.getDialogPane().getStylesheets().add(cssUrl);
+        dialog.getDialogPane().getStylesheets().setAll(stylesheets);
         Optional<String> choice = dialog.showAndWait();
         if (choice.isEmpty()) return -1;
         PieceType type = PieceType.valueOf(choice.get().toUpperCase(Locale.ROOT));

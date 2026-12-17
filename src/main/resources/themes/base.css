@@ -1,0 +1,165 @@
+/* Structure only: every colour comes from the active theme's -nc-* values. */
+
+.root {
+    -fx-focus-color: -nc-accent;
+    -fx-faint-focus-color: transparent;
+}
+
+.root-pane {
+    -fx-background-color: -nc-window-bg;
+}
+
+.label {
+    -fx-text-fill: -nc-text;
+    -fx-font-family: "Consolas", "Courier New", monospace;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+}
+
+.panel {
+    -fx-background-color: -nc-panel-bg;
+    -fx-border-color: -nc-border-light -nc-border-dark -nc-border-dark -nc-border-light;
+    -fx-border-width: 4;
+    -fx-padding: 12;
+}
+
+.title {
+    -fx-font-size: 28px;
+    -fx-text-fill: -nc-title;
+    -fx-effect: dropshadow(one-pass-box, black, 0, 1.0, 3, 3);
+}
+
+.subtitle {
+    -fx-font-size: 12px;
+    -fx-text-fill: -nc-text-dim;
+}
+
+.status {
+    -fx-font-size: 15px;
+    -fx-text-fill: -nc-status-text;
+    -fx-background-color: -nc-status-bg;
+    -fx-border-color: -nc-border-dark;
+    -fx-border-width: 2;
+    -fx-padding: 6;
+}
+
+.eval {
+    -fx-font-size: 24px;
+    -fx-text-fill: -nc-eval-text;
+    -fx-effect: dropshadow(one-pass-box, black, 0, 1.0, 2, 2);
+}
+
+.info {
+    -fx-font-size: 11px;
+    -fx-text-fill: -nc-text-dim;
+}
+
+.section {
+    -fx-font-size: 11px;
+    -fx-text-fill: -nc-accent;
+    -fx-padding: 4 0 0 0;
+}
+
+.button {
+    -fx-background-color: -nc-button-bg;
+    -fx-text-fill: -nc-button-text;
+    -fx-font-family: "Consolas", "Courier New", monospace;
+    -fx-font-weight: bold;
+    -fx-background-radius: 0;
+    -fx-border-radius: 0;
+    -fx-border-color: -nc-border-light -nc-border-dark -nc-border-dark -nc-border-light;
+    -fx-border-width: 3;
+    -fx-padding: 6 12 6 12;
+    -fx-cursor: hand;
+}
+
+.button:hover {
+    -fx-background-color: -nc-button-hover;
+}
+
+.button:pressed {
+    -fx-background-color: -nc-button-pressed;
+    -fx-border-color: -nc-border-dark -nc-border-light -nc-border-light -nc-border-dark;
+}
+
+.combo-box {
+    -fx-background-color: -nc-field-bg;
+    -fx-background-radius: 0;
+    -fx-border-radius: 0;
+    -fx-border-color: -nc-border-light -nc-border-dark -nc-border-dark -nc-border-light;
+    -fx-border-width: 2;
+}
+
+.combo-box .list-cell {
+    -fx-text-fill: -nc-text;
+    -fx-background-color: transparent;
+    -fx-font-weight: bold;
+}
+
+.combo-box .arrow-button {
+    -fx-background-color: -nc-field-button;
+    -fx-background-radius: 0;
+}
+
+.combo-box .arrow-button .arrow {
+    -fx-background-color: -nc-text;
+}
+
+.combo-box:disabled {
+    -fx-opacity: 0.5;
+}
+
+.combo-box-popup .list-view {
+    -fx-background-color: -nc-popup-bg;
+    -fx-border-color: -nc-border-light;
+    -fx-border-width: 2;
+}
+
+.combo-box-popup .list-view .list-cell {
+    -fx-text-fill: -nc-text;
+    -fx-background-color: -nc-popup-bg;
+    -fx-font-weight: bold;
+}
+
+.combo-box-popup .list-view .list-cell:filled:hover,
+.combo-box-popup .list-view .list-cell:filled:selected {
+    -fx-background-color: -nc-popup-hover;
+    -fx-text-fill: white;
+}
+
+.moves {
+    -fx-background-color: -nc-list-bg;
+    -fx-border-color: -nc-list-border;
+    -fx-border-width: 3;
+}
+
+.moves .list-cell {
+    -fx-text-fill: -nc-list-text;
+    -fx-background-color: transparent;
+    -fx-font-weight: bold;
+}
+
+.moves .list-cell:odd {
+    -fx-background-color: -nc-list-alt;
+}
+
+.scroll-bar {
+    -fx-background-color: -nc-scroll-bg;
+}
+
+.scroll-bar .thumb {
+    -fx-background-color: -nc-scroll-thumb;
+    -fx-background-radius: 0;
+}
+
+.dialog-pane {
+    -fx-background-color: -nc-panel-bg;
+}
+
+.dialog-pane .header-panel {
+    -fx-background-color: -nc-dialog-header;
+}
+
+.dialog-pane .label {
+    -fx-text-fill: -nc-text;
+}

@@ -5,6 +5,7 @@ import com.neurochess.core.Move;
 import com.neurochess.core.Square;
 import javafx.animation.AnimationTimer;
 import javafx.scene.Cursor;
+import javafx.scene.Scene;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.layout.StackPane;
@@ -17,51 +18,60 @@ import java.util.Arrays;
 import java.util.function.IntConsumer;
 import java.util.function.IntPredicate;
 
-/** The pixel-art board: a dungeon wall, a wooden frame, stone tiles, sprites and animations. */
+/**
+ * The board: a background wall, a frame, tiles, sprites and animations, all coloured by the active Theme.
+ * Everything is drawn in DEVICE pixels (the context is scaled by 1/renderScale), so on a display with
+ * 125% or 150% scaling the pixel art stays perfectly crisp instead of being resampled.
+ */
 final class BoardView extends StackPane {
 
-    // ---------- palette ----------
-    private static final Color[] WALL = {
-            Color.web("#2b2420"), Color.web("#332b26"), Color.web("#262019"), Color.web("#3a312a")};
-    private static final Color WALL_LIGHT = Color.web("#4a3f36");
-    private static final Color MORTAR = Color.web("#14100d");
-    private static final Color WOOD = Color.web("#4a2c16");
-    private static final Color WOOD_GRAIN_LIGHT = Color.web("#5e3a1e");
-    private static final Color WOOD_GRAIN_DARK = Color.web("#33200f");
-    private static final Color WOOD_OUTLINE = Color.web("#1b0e05");
-    private static final Color GOLD = Color.web("#e2b93b");
-    private static final Color GOLD_LIGHT = Color.web("#fff0a8");
-    private static final Color GOLD_DARK = Color.web("#8a6a14");
-    private static final Color TROUGH = Color.web("#17100a");
-    private static final Color EVAL_LIGHT = Color.web("#f4e6bd");
-    private static final Color COORD = Color.web("#f1e2b5");
-    private static final Color COORD_SHADOW = Color.web("#1b0e05");
-    private static final Color SHADOW = Color.rgb(0, 0, 0, 0.35);
-    private static final Color TILE_HIGHLIGHT = Color.rgb(255, 255, 255, 0.18);
-    private static final Color TILE_SHADOW = Color.rgb(0, 0, 0, 0.22);
-    private static final Color LAST_TINT = Color.rgb(255, 214, 64, 0.35);
-    private static final Color SELECT_TINT = Color.rgb(255, 235, 120, 0.45);
-    private static final Color CHECK_TINT = Color.rgb(220, 40, 40, 0.55);
-    private static final Color CHECK_BORDER = Color.rgb(255, 70, 70);
-    private static final Color HINT = Color.rgb(70, 230, 130, 0.95);
-    private static final Color HINT_OUTLINE = Color.rgb(8, 60, 30, 0.9);
-    private static final Color CAPTURE_HINT = Color.rgb(255, 80, 60, 0.95);
-    private static final Color HOVER = Color.rgb(255, 255, 255, 0.6);
-    private static final Color[] LIGHT_STONE = shades(Color.web("#cdbb92"));
-    private static final Color[] DARK_STONE = shades(Color.web("#7a6446"));
-
-    private static Color[] shades(Color base) {
-        Color[] result = new Color[8];
-        for (int i = 0; i < 8; i++) {
-            result[i] = base.deriveColor(0, 1, 0.94 + 0.02 * i, 1);
-        }
-        return result;
-    }
+    // ---------- theme values ----------
+    private Theme theme;
+    private String wallStyle = "brick";
+    private final Color[] wall = new Color[4];
+    private Color wallLine;
+    private Color wallLight;
+    private Color wallGlow;
+    private Color wallVignette;
+    private Color frameBody;
+    private Color frameGrainLight;
+    private Color frameGrainDark;
+    private Color frameOutline;
+    private Color frameStripe;
+    private Color inlay;
+    private Color inlayDark;
+    private Color stud;
+    private Color studLight;
+    private Color studDark;
+    private Color studGlow;
+    private Color[] lightStone;
+    private Color[] darkStone;
+    private boolean tileCracks;
+    private Color tileInset;
+    private Color tileBevelLight;
+    private Color tileBevelDark;
+    private Color lastTint;
+    private Color selectTint;
+    private Color selectBorder;
+    private Color checkTint;
+    private Color checkBorder;
+    private Color hintColor;
+    private Color hintOutline;
+    private Color captureHint;
+    private Color hoverColor;
+    private Color evalLight;
+    private Color evalDark;
+    private Color evalMid;
+    private Color evalGleam;
+    private Color coordColor;
+    private Color coordShadow;
+    private Color pieceShadow;
 
     // ---------- layers ----------
     private final Canvas staticLayer = new Canvas();
     private final Canvas dynamicLayer = new Canvas();
     private boolean staticDirty = true;
+    private double scale = 1.0;          // device pixels per logical pixel
 
     // ---------- state pushed in by the app ----------
     private Board board;
@@ -79,7 +89,7 @@ final class BoardView extends StackPane {
     private IntConsumer onSquareClick = sq -> { };
     private IntPredicate clickable = sq -> false;
 
-    // ---------- geometry (recomputed on every redraw) ----------
+    // ---------- geometry, in device pixels ----------
     private double evalX;
     private double evalY;
     private double evalW;
@@ -123,14 +133,92 @@ final class BoardView extends StackPane {
         setMinSize(0, 0);
 
         dynamicLayer.setOnMouseClicked(e -> {
-            int sq = squareAt(e.getX(), e.getY());
+            int sq = squareAt(e.getX() * scale, e.getY() * scale);
             if (sq != Square.NONE) onSquareClick.accept(sq);
         });
-        dynamicLayer.setOnMouseMoved(e -> updateHover(squareAt(e.getX(), e.getY())));
+        dynamicLayer.setOnMouseMoved(e -> updateHover(squareAt(e.getX() * scale, e.getY() * scale)));
         dynamicLayer.setOnMouseExited(e -> updateHover(Square.NONE));
+
+        // Redraw when the window moves to a display with a different scale factor.
+        sceneProperty().addListener((obs, oldScene, newScene) -> {
+            if (newScene != null) {
+                newScene.windowProperty().addListener((o, oldWindow, window) -> {
+                    if (window != null) {
+                        window.renderScaleXProperty().addListener(x -> rescale());
+                        rescale();
+                    }
+                });
+            }
+        });
+    }
+
+    private void rescale() {
+        staticDirty = true;
+        requestLayout();
+    }
+
+    private double deviceScale() {
+        Scene scene = getScene();
+        if (scene == null || scene.getWindow() == null) return 1.0;
+        double rs = scene.getWindow().getRenderScaleX();
+        return rs > 0 ? rs : 1.0;
     }
 
     // ---------- API used by the app ----------
+
+    void setTheme(Theme t) {
+        theme = t;
+        wallStyle = t.text("wall-style");
+        for (int i = 0; i < 4; i++) wall[i] = t.color("wall-" + (i + 1));
+        wallLine = t.color("wall-line");
+        wallLight = t.color("wall-light");
+        wallGlow = t.color("wall-glow");
+        wallVignette = t.color("wall-vignette");
+        frameBody = t.color("frame");
+        frameGrainLight = t.color("frame-grain-light");
+        frameGrainDark = t.color("frame-grain-dark");
+        frameOutline = t.color("frame-outline");
+        frameStripe = t.color("frame-stripe");
+        inlay = t.color("inlay");
+        inlayDark = t.color("inlay-dark");
+        stud = t.color("stud");
+        studLight = t.color("stud-light");
+        studDark = t.color("stud-dark");
+        studGlow = t.color("stud-glow");
+        double noise = t.number("tile-noise");
+        lightStone = shades(t.color("tile-light"), noise);
+        darkStone = shades(t.color("tile-dark"), noise);
+        tileCracks = t.number("tile-cracks") > 0.5;
+        tileInset = t.color("tile-inset");
+        tileBevelLight = t.color("tile-bevel-light");
+        tileBevelDark = t.color("tile-bevel-dark");
+        lastTint = t.color("last-move");
+        selectTint = t.color("selected");
+        selectBorder = t.color("selected-border");
+        checkTint = t.color("check");
+        checkBorder = t.color("check-border");
+        hintColor = t.color("hint");
+        hintOutline = t.color("hint-outline");
+        captureHint = t.color("capture-hint");
+        hoverColor = t.color("hover");
+        evalLight = t.color("eval-light");
+        evalDark = t.color("eval-dark");
+        evalMid = t.color("eval-mid");
+        evalGleam = t.color("eval-gleam");
+        coordColor = t.color("coord");
+        coordShadow = t.color("coord-shadow");
+        pieceShadow = t.color("piece-shadow");
+        staticDirty = true;
+        redraw();
+    }
+
+    private static Color[] shades(Color base, double noise) {
+        Color[] result = new Color[8];
+        for (int i = 0; i < 8; i++) {
+            result[i] = base.deriveColor(0, 1, 1.0 + (i - 3) * 0.02 * noise, 1);
+        }
+        return result;
+    }
 
     void setOnSquareClick(IntConsumer handler) {
         this.onSquareClick = handler;
@@ -198,6 +286,11 @@ final class BoardView extends StackPane {
     protected void layoutChildren() {
         double w = Math.max(0, getWidth());
         double h = Math.max(0, getHeight());
+        double rs = deviceScale();
+        if (rs != scale) {
+            scale = rs;
+            staticDirty = true;
+        }
         if (w != staticLayer.getWidth() || h != staticLayer.getHeight()) {
             staticLayer.setWidth(w);
             staticLayer.setHeight(h);
@@ -209,17 +302,18 @@ final class BoardView extends StackPane {
     }
 
     private void redraw() {
-        double w = staticLayer.getWidth();
-        double h = staticLayer.getHeight();
-        if (w < 100 || h < 100) return;
+        double w = staticLayer.getWidth() * scale;
+        double h = staticLayer.getHeight() * scale;
+        if (theme == null || w < 100 || h < 100) return;
         computeGeometry(w, h);
         if (staticDirty) {
-            redrawStatic();
+            redrawStatic(w, h);
             staticDirty = false;
         }
         redrawDynamic();
     }
 
+    /** All sizes here are in device pixels. */
     private void computeGeometry(double w, double h) {
         double pad = Math.max(8.0, Math.min(w, h) * 0.02);
         evalW = Math.max(18.0, Math.round(Math.min(w, h) * 0.04));
@@ -252,19 +346,38 @@ final class BoardView extends StackPane {
 
     // ---------- static layer: wall, frame, tiles, coordinates ----------
 
-    private void redrawStatic() {
+    private void redrawStatic(double w, double h) {
         GraphicsContext g = staticLayer.getGraphicsContext2D();
-        double w = staticLayer.getWidth();
-        double h = staticLayer.getHeight();
-        g.clearRect(0, 0, w, h);
-        drawWall(g, w, h);
-        drawBoardFrame(g);
-        drawTiles(g);
-        drawCoordinates(g);
-        drawEvalCasing(g);
+        g.clearRect(0, 0, staticLayer.getWidth(), staticLayer.getHeight());
+        g.save();
+        try {
+            g.scale(1.0 / scale, 1.0 / scale);
+            drawWall(g, w, h);
+            drawBoardFrame(g);
+            drawTiles(g);
+            drawCoordinates(g);
+            drawEvalCasing(g);
+        } finally {
+            g.restore();
+        }
+    }
+
+    private static boolean visible(Color c) {
+        return c.getOpacity() > 0.01;
     }
 
     private void drawWall(GraphicsContext g, double w, double h) {
+        if ("grid".equals(wallStyle)) {
+            drawGridWall(g, w, h);
+        } else {
+            drawBrickWall(g, w, h);
+        }
+        g.setFill(new RadialGradient(0, 0, w / 2, h / 2, Math.max(w, h) * 0.75, false, CycleMethod.NO_CYCLE,
+                new Stop(0.0, wallGlow), new Stop(1.0, wallVignette)));
+        g.fillRect(0, 0, w, h);
+    }
+
+    private void drawBrickWall(GraphicsContext g, double w, double h) {
         double bh = Math.max(16.0, Math.round(cell * 0.4));
         double bw = bh * 2;
         double mortar = Math.max(2.0, Math.round(bh * 0.12));
@@ -274,13 +387,13 @@ final class BoardView extends StackPane {
             double offset = (row % 2 == 0) ? 0 : -bw / 2;
             int cols = (int) Math.ceil((w - offset) / bw);
             for (int col = 0; col < cols; col++) {
-                double x = offset + col * bw;
+                double x = Math.floor(offset + col * bw);
                 int hs = hash(row, col, 5, 9);
-                g.setFill(WALL[hs & 3]);
+                g.setFill(wall[hs & 3]);
                 g.fillRect(x, y, bw, bh);
-                g.setFill(WALL_LIGHT);
-                g.fillRect(x, y, bw, Math.max(1.0, mortar / 2));
-                g.setFill(MORTAR);
+                g.setFill(wallLight);
+                g.fillRect(x, y, bw, Math.max(1.0, Math.floor(mortar / 2)));
+                g.setFill(wallLine);
                 g.fillRect(x + bw - mortar, y, mortar, bh);
                 g.fillRect(x, y + bh - mortar, bw, mortar);
                 if (((hs >> 3) & 3) == 0) {                      // an occasional chipped spot
@@ -290,11 +403,35 @@ final class BoardView extends StackPane {
                 }
             }
         }
-        // Warm torch glow in the middle, dark vignette at the edges.
-        g.setFill(new RadialGradient(0, 0, w / 2, h / 2, Math.max(w, h) * 0.75, false, CycleMethod.NO_CYCLE,
-                new Stop(0.0, Color.rgb(255, 170, 60, 0.10)),
-                new Stop(1.0, Color.rgb(0, 0, 0, 0.62))));
-        g.fillRect(0, 0, w, h);
+    }
+
+    private void drawGridWall(GraphicsContext g, double w, double h) {
+        double s = Math.max(24.0, Math.round(cell * 0.55));
+        double line = Math.max(1.0, Math.round(s / 16));
+        double half = Math.floor(s / 2);
+        int rows = (int) Math.ceil(h / s);
+        int cols = (int) Math.ceil(w / s);
+        for (int row = 0; row < rows; row++) {
+            for (int col = 0; col < cols; col++) {
+                double x = col * s;
+                double y = row * s;
+                int hs = hash(row, col, 11, 4);
+                g.setFill(wall[hs & 3]);
+                g.fillRect(x, y, s, s);
+                g.setFill(wallLine);
+                g.fillRect(x + s - line, y, line, s);
+                g.fillRect(x, y + s - line, s, line);
+                g.setFill(wallLight);
+                g.fillRect(x + s - line * 2, y + s - line * 2, line * 3, line * 3);     // node at the corner
+                if (((hs >> 4) & 7) == 0) {                                            // a circuit trace
+                    g.setFill(wallLine);
+                    g.fillRect(x + half, y + half, half, line);
+                    g.fillRect(x + half, y + half, line, half);
+                    g.setFill(wallLight);
+                    g.fillRect(x + half - line, y + half - line, line * 3, line * 3);
+                }
+            }
+        }
     }
 
     private void drawBoardFrame(GraphicsContext g) {
@@ -306,46 +443,61 @@ final class BoardView extends StackPane {
         g.setFill(Color.rgb(0, 0, 0, 0.5));                      // drop shadow
         g.fillRect(x + px * 2, y + px * 2, s, s);
 
-        g.setFill(WOOD);
+        g.setFill(frameBody);
         g.fillRect(x, y, s, s);
         grain(g, x, y, s, frame, true, 1);
         grain(g, x, y + s - frame, s, frame, true, 2);
         grain(g, x, y, frame, s, false, 3);
         grain(g, x + s - frame, y, frame, s, false, 4);
 
-        g.setFill(WOOD_OUTLINE);                                  // outline
-        g.fillRect(x, y, s, px);
-        g.fillRect(x, y + s - px, s, px);
-        g.fillRect(x, y, px, s);
-        g.fillRect(x + s - px, y, px, s);
+        if (visible(frameStripe)) {                               // an optional coloured band
+            double inset = Math.max(px * 2, Math.round(frame * 0.38));
+            g.setFill(frameStripe);
+            ring(g, x + inset, y + inset, s - 2 * inset, Math.max(2.0, Math.round(frame / 9.0)));
+        }
 
-        g.setFill(WOOD_GRAIN_LIGHT);                              // bevel highlight inside the outline
-        g.fillRect(x + px, y + px, s - 2 * px, Math.max(1.0, px / 2));
-        g.fillRect(x + px, y + px, Math.max(1.0, px / 2), s - 2 * px);
+        g.setFill(frameOutline);
+        ring(g, x, y, s, px);
 
-        double gold = Math.max(2.0, px / 2.0);                    // gold inlay around the tiles
-        g.setFill(GOLD_DARK);
-        g.fillRect(innerX - gold * 2, innerY - gold * 2, inner + gold * 4, inner + gold * 4);
-        g.setFill(GOLD);
-        g.fillRect(innerX - gold, innerY - gold, inner + gold * 2, inner + gold * 2);
+        g.setFill(frameGrainLight);                               // bevel highlight inside the outline
+        g.fillRect(x + px, y + px, s - 2 * px, Math.max(1.0, Math.floor(px / 2)));
+        g.fillRect(x + px, y + px, Math.max(1.0, Math.floor(px / 2)), s - 2 * px);
 
-        double stud = Math.max(6.0, Math.round(frame * 0.5));     // corner studs
-        double off = (frame - stud) / 2;
-        drawStud(g, x + off, y + off, stud);
-        drawStud(g, x + s - frame + off, y + off, stud);
-        drawStud(g, x + off, y + s - frame + off, stud);
-        drawStud(g, x + s - frame + off, y + s - frame + off, stud);
+        double line = Math.max(2.0, Math.floor(px / 2));          // inlay around the tiles
+        g.setFill(inlayDark);
+        g.fillRect(innerX - line * 2, innerY - line * 2, inner + line * 4, inner + line * 4);
+        g.setFill(inlay);
+        g.fillRect(innerX - line, innerY - line, inner + line * 2, inner + line * 2);
+
+        double size = Math.max(6.0, Math.round(frame * 0.5));     // corner studs
+        double off = Math.floor((frame - size) / 2);
+        drawStud(g, x + off, y + off, size);
+        drawStud(g, x + s - frame + off, y + off, size);
+        drawStud(g, x + off, y + s - frame + off, size);
+        drawStud(g, x + s - frame + off, y + s - frame + off, size);
+    }
+
+    private void ring(GraphicsContext g, double x, double y, double size, double t) {
+        g.fillRect(x, y, size, t);
+        g.fillRect(x, y + size - t, size, t);
+        g.fillRect(x, y, t, size);
+        g.fillRect(x + size - t, y, t, size);
     }
 
     private void drawStud(GraphicsContext g, double x, double y, double size) {
-        g.setFill(WOOD_OUTLINE);
+        if (visible(studGlow)) {
+            double glow = Math.floor(size * 0.5);
+            g.setFill(studGlow);
+            g.fillRect(x - glow, y - glow, size + 2 * glow, size + 2 * glow);
+        }
+        g.setFill(frameOutline);
         g.fillRect(x - 1, y - 1, size + 2, size + 2);
-        g.setFill(GOLD);
+        g.setFill(stud);
         g.fillRect(x, y, size, size);
         double t = Math.max(1.0, Math.floor(size / 4));
-        g.setFill(GOLD_LIGHT);
+        g.setFill(studLight);
         g.fillRect(x, y, t, t);
-        g.setFill(GOLD_DARK);
+        g.setFill(studDark);
         g.fillRect(x + size - t, y + size - t, t, t);
     }
 
@@ -353,13 +505,13 @@ final class BoardView extends StackPane {
         double step = Math.max(3.0, Math.round(frame / 7.0));
         double thickness = horizontal ? h : w;
         double length = horizontal ? w : h;
+        double line = Math.max(1.0, Math.floor(step / 3));
         int i = 0;
         for (double d = step; d < thickness - step; d += step, i++) {
             int hs = hash(seed, i, 3, 7);
-            double len = length * (0.25 + (hs & 7) / 12.0);
-            double start = ((hs >> 3) & 15) / 16.0 * (length - len);
-            g.setFill((hs & 16) == 0 ? WOOD_GRAIN_LIGHT : WOOD_GRAIN_DARK);
-            double line = Math.max(1.0, Math.floor(step / 3));
+            double len = Math.floor(length * (0.25 + (hs & 7) / 12.0));
+            double start = Math.floor(((hs >> 3) & 15) / 16.0 * (length - len));
+            g.setFill((hs & 16) == 0 ? frameGrainLight : frameGrainDark);
             if (horizontal) {
                 g.fillRect(x + start, y + d, len, line);
             } else {
@@ -380,7 +532,7 @@ final class BoardView extends StackPane {
     }
 
     private void drawTile(GraphicsContext g, double x, double y, int file, int rank, boolean dark) {
-        Color[] stone = dark ? DARK_STONE : LIGHT_STONE;
+        Color[] stone = dark ? darkStone : lightStone;
         final int n = 8;
         double t = cell / n;
         for (int j = 0; j < n; j++) {
@@ -394,14 +546,19 @@ final class BoardView extends StackPane {
             }
         }
         double e = Math.max(1.0, Math.round(t / 1.5));            // bevel
-        g.setFill(TILE_HIGHLIGHT);
+        g.setFill(tileBevelLight);
         g.fillRect(x, y, cell, e);
         g.fillRect(x, y, e, cell);
-        g.setFill(TILE_SHADOW);
+        g.setFill(tileBevelDark);
         g.fillRect(x, y + cell - e, cell, e);
         g.fillRect(x + cell - e, y, e, cell);
 
-        if ((hash(file, rank, 31, 17) & 7) == 0) {                 // an occasional crack
+        if (visible(tileInset)) {                                  // a thin inner panel line
+            g.setFill(tileInset);
+            ring(g, x + e * 3, y + e * 3, cell - e * 6, Math.max(1.0, Math.floor(e / 2)));
+        }
+
+        if (tileCracks && (hash(file, rank, 31, 17) & 7) == 0) {  // an occasional crack
             g.setFill(Color.rgb(0, 0, 0, 0.28));
             int cx = 2 + (hash(file, rank, 5, 5) & 3);
             for (int k = 0; k < 4; k++) {
@@ -412,26 +569,25 @@ final class BoardView extends StackPane {
     }
 
     private void drawCoordinates(GraphicsContext g) {
-        int scale = Math.max(1, (int) (frame * 0.5 / PixelFont.GLYPH_H));
-        double glyphW = PixelFont.GLYPH_W * scale;
-        double glyphH = PixelFont.GLYPH_H * scale;
-        double shadow = Math.max(1, scale);
+        int px = Math.max(1, (int) (frame * 0.5 / PixelFont.GLYPH_H));
+        double glyphW = PixelFont.GLYPH_W * px;
+        double glyphH = PixelFont.GLYPH_H * px;
 
         for (int col = 0; col < 8; col++) {
             int file = flipped ? 7 - col : col;
             String s = String.valueOf((char) ('a' + file));
             double cx = Math.round(innerX + col * cell + (cell - glyphW) / 2);
             double cy = Math.round(boardOuterY + boardOuter - frame + (frame - glyphH) / 2);
-            PixelFont.draw(g, s, cx + shadow, cy + shadow, scale, COORD_SHADOW);
-            PixelFont.draw(g, s, cx, cy, scale, COORD);
+            PixelFont.draw(g, s, cx + px, cy + px, px, coordShadow);
+            PixelFont.draw(g, s, cx, cy, px, coordColor);
         }
         for (int row = 0; row < 8; row++) {
             int rank = flipped ? row : 7 - row;
             String s = String.valueOf(rank + 1);
             double cx = Math.round(boardOuterX + (frame - glyphW) / 2);
             double cy = Math.round(innerY + row * cell + (cell - glyphH) / 2);
-            PixelFont.draw(g, s, cx + shadow, cy + shadow, scale, COORD_SHADOW);
-            PixelFont.draw(g, s, cx, cy, scale, COORD);
+            PixelFont.draw(g, s, cx + px, cy + px, px, coordShadow);
+            PixelFont.draw(g, s, cx, cy, px, coordColor);
         }
     }
 
@@ -439,24 +595,36 @@ final class BoardView extends StackPane {
         double px = Math.max(2.0, Math.round(evalW / 8));
         g.setFill(Color.rgb(0, 0, 0, 0.5));
         g.fillRect(evalX + px, evalY + px, evalW, evalH);
-        g.setFill(WOOD_OUTLINE);
+        g.setFill(frameOutline);
         g.fillRect(evalX, evalY, evalW, evalH);
-        g.setFill(WOOD);
+        g.setFill(frameBody);
         g.fillRect(evalX + px, evalY + px, evalW - 2 * px, evalH - 2 * px);
-        g.setFill(GOLD_DARK);
+        g.setFill(inlayDark);
         g.fillRect(troughX - px, troughY - px, troughW + 2 * px, troughH + 2 * px);
-        g.setFill(GOLD);
-        g.fillRect(troughX - px / 2, troughY - px / 2, troughW + px, troughH + px);
-        g.setFill(TROUGH);
+        g.setFill(inlay);
+        g.fillRect(troughX - Math.floor(px / 2), troughY - Math.floor(px / 2),
+                troughW + 2 * Math.floor(px / 2), troughH + 2 * Math.floor(px / 2));
+        g.setFill(evalDark);
         g.fillRect(troughX, troughY, troughW, troughH);
     }
 
     // ---------- dynamic layer: highlights, pieces, hints, animation ----------
 
     private void redrawDynamic() {
-        if (cell <= 0) return;
+        if (theme == null || cell <= 0) return;
         GraphicsContext g = dynamicLayer.getGraphicsContext2D();
         g.clearRect(0, 0, dynamicLayer.getWidth(), dynamicLayer.getHeight());
+        g.save();
+        try {
+            g.scale(1.0 / scale, 1.0 / scale);
+            g.setImageSmoothing(false);
+            paintDynamic(g);
+        } finally {
+            g.restore();
+        }
+    }
+
+    private void paintDynamic(GraphicsContext g) {
         drawEvalFill(g);
         if (board == null) return;
 
@@ -465,16 +633,16 @@ final class BoardView extends StackPane {
         for (int sq = 0; sq < 64; sq++) {
             double x = squareX(sq);
             double y = squareY(sq);
-            if (sq == lastFrom || sq == lastTo) tint(g, x, y, LAST_TINT);
+            if (sq == lastFrom || sq == lastTo) tint(g, x, y, lastTint);
             if (sq == checkSquare) {
-                tint(g, x, y, CHECK_TINT);
-                border(g, x, y, CHECK_BORDER, t);
+                tint(g, x, y, checkTint);
+                border(g, x, y, checkBorder, t);
             }
             if (sq == selected) {
-                tint(g, x, y, SELECT_TINT);
-                border(g, x, y, GOLD, t);
+                tint(g, x, y, selectTint);
+                border(g, x, y, selectBorder, t);
             } else if (sq == hover && hoverClickable) {
-                border(g, x, y, HOVER, Math.max(1.0, Math.floor(t / 2)));
+                border(g, x, y, hoverColor, Math.max(1.0, Math.floor(t / 2)));
             }
         }
 
@@ -507,34 +675,35 @@ final class BoardView extends StackPane {
     }
 
     private void drawEvalFill(GraphicsContext g) {
-        g.setFill(TROUGH);
+        g.setFill(evalDark);
         g.fillRect(troughX, troughY, troughW, troughH);
         double lightH = Math.round(troughH * evalFraction);
-        g.setFill(EVAL_LIGHT);
+        g.setFill(evalLight);
         if (flipped) {
             g.fillRect(troughX, troughY, troughW, lightH);                       // White on top
         } else {
             g.fillRect(troughX, troughY + troughH - lightH, troughW, lightH);    // White at the bottom
         }
-        g.setFill(Color.rgb(255, 255, 255, 0.22));
+        g.setFill(evalGleam);
         g.fillRect(troughX, troughY, Math.max(1.0, Math.floor(troughW / 5)), troughH);
-        g.setFill(GOLD);
+        g.setFill(evalMid);
         g.fillRect(troughX, troughY + Math.floor(troughH / 2) - 1, troughW, 2);
     }
 
-    private int spriteScale() {
+    /** Device pixels per sprite pixel: always a whole number, so the art stays razor sharp. */
+    private int spritePixel() {
         return Math.max(1, (int) (cell * 0.86 / PixelSprites.SIZE));
     }
 
     private void drawPiece(GraphicsContext g, char piece, double x, double y, boolean lifted) {
-        int scale = spriteScale();
-        double size = PixelSprites.SIZE * scale;
+        int pixel = spritePixel();
+        double size = PixelSprites.SIZE * pixel;
         double px = Math.round(x + (cell - size) / 2);
-        double baseY = y + (cell - size) / 2;
-        double py = Math.round(baseY - (lifted ? scale * 2 : 0));
-        g.setFill(SHADOW);                                          // shadow under the ground row
-        g.fillRect(px + 2 * scale, Math.round(baseY + 11 * scale), 8 * scale, Math.max(1, scale));
-        g.drawImage(PixelSprites.image(piece, scale), px, py);
+        double baseY = Math.round(y + (cell - size) / 2);
+        double py = baseY - (lifted ? pixel * 2 : 0);
+        g.setFill(pieceShadow);                                     // shadow under the ground row
+        g.fillRect(px + 3 * pixel, baseY + 15 * pixel, 10 * pixel, Math.max(1, pixel));
+        g.drawImage(PixelSprites.image(piece, pixel, theme), px, py);
     }
 
     private void tint(GraphicsContext g, double x, double y, Color c) {
@@ -544,25 +713,22 @@ final class BoardView extends StackPane {
 
     private void border(GraphicsContext g, double x, double y, Color c, double t) {
         g.setFill(c);
-        g.fillRect(x, y, cell, t);
-        g.fillRect(x, y + cell - t, cell, t);
-        g.fillRect(x, y, t, cell);
-        g.fillRect(x + cell - t, y, t, cell);
+        ring(g, x, y, cell, t);
     }
 
     private void dot(GraphicsContext g, double x, double y, double t) {
         double size = Math.max(4.0, Math.round(cell / 5));
         double cx = Math.round(x + (cell - size) / 2);
         double cy = Math.round(y + (cell - size) / 2);
-        g.setFill(HINT_OUTLINE);
-        g.fillRect(cx - t / 2, cy - t / 2, size + t, size + t);
-        g.setFill(HINT);
+        g.setFill(hintOutline);
+        g.fillRect(cx - Math.floor(t / 2), cy - Math.floor(t / 2), size + 2 * Math.floor(t / 2), size + 2 * Math.floor(t / 2));
+        g.setFill(hintColor);
         g.fillRect(cx, cy, size, size);
     }
 
     private void corners(GraphicsContext g, double x, double y, double t) {
         double len = Math.max(6.0, Math.round(cell / 4));
-        g.setFill(CAPTURE_HINT);
+        g.setFill(captureHint);
         g.fillRect(x, y, len, t);
         g.fillRect(x, y, t, len);
         g.fillRect(x + cell - len, y, len, t);
@@ -573,7 +739,7 @@ final class BoardView extends StackPane {
         g.fillRect(x + cell - t, y + cell - len, t, len);
     }
 
-    // ---------- coordinates <-> squares ----------
+    // ---------- coordinates <-> squares (device pixels) ----------
 
     private double squareX(int sq) {
         int file = Square.file(sq);
@@ -609,7 +775,7 @@ final class BoardView extends StackPane {
         }
     }
 
-    /** Deterministic pseudo-random number from four ints (used for stone, brick and wood texture). */
+    /** Deterministic pseudo-random number from four ints (used for stone, brick, wood and grid texture). */
     private static int hash(int a, int b, int c, int d) {
         int h = a * 374761393 + b * 668265263 + c * 1274126177 + d * 982451653;
         h = (h ^ (h >>> 13)) * 1274126177;
