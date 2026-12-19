@@ -9,9 +9,9 @@ The long-term goal is two selectable engines that can be compared on identical p
 
 | Dungeon theme | Avengers theme |
 |---|---|
-| ![Dungeon theme](docs/screenshots/dungeo<img width="1267" height="679" alt="avengers" src="https://github.com/user-attachments/assets/313bcf85-0a1a-406e-ad1f-262d9fb322d9" />
-<img width="1264" height="674" alt="dungon" src="https://github.com/user-attachments/assets/03763ee1-3e47-43bc-aba6-9807511b3c89" />
-n.png) | ![Avengers theme](docs/screenshots/avengers.png) |
+| ![Dungeon theme]
+<img width="1264" height="674" alt="Dungeon" src="https://github.com/user-attachments/assets/03763ee1-3e47-43bc-aba6-9807511b3c89" />
+| ![Avengers theme]<img width="1267" height="679" alt="Avengers" src="https://github.com/user-attachments/assets/313bcf85-0a1a-406e-ad1f-262d9fb322d9" /> |
 
 ---
 
