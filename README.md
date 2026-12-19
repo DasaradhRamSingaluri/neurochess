@@ -20,12 +20,13 @@ The project has two planned engine variants:
 - **Move ordering:** MVV-LVA, transposition-table moves, killer moves and history heuristics.
 - **Desktop application:** Human vs Engine and Human vs Human gameplay.
 - **Custom interface:** Pixel-art chess pieces, animated moves, evaluation gauge and responsive JavaFX layout.
-- **Themes:** Dungeon and Avengers-inspired themes, switchable while playing.
+- **Themes:** Dungeon and Avengers(Civil War)-inspired themes, switchable while playing.
 - **Automated testing:** 138 JUnit test cases.
 
 ## Screenshots
 
-<img width="1267" height="679" alt="avengers" src="https://github.com/user-attachments/assets/438a22aa-713e-414e-84d9-073fffccc159" />
+<img width="1260" height="673" alt="avengers" src="https://github.com/user-attachments/assets/85337e16-fc76-4274-badc-f692daa3a39b" />
+
 <img width="1264" height="674" alt="dungeon" src="https://github.com/user-attachments/assets/e5b223f3-fee6-4bed-ad11-737ff3148b08" />
 
 
