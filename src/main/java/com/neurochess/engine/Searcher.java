@@ -43,6 +43,7 @@ public final class Searcher {
     private final boolean useLmr;
     private final boolean useCheckExtensions;
     private final TranspositionTable tt;           // null when disabled
+    private final Evaluator evaluator;
 
     private long nodes;
     private long deadline = Long.MAX_VALUE;
@@ -65,6 +66,12 @@ public final class Searcher {
     }
 
     public Searcher(SearchConfig config) {
+        this(config, new HandcraftedEvaluator());
+    }
+
+    /** Binds one evaluator for this searcher's lifetime, keeping transposition-table scores consistent. */
+    public Searcher(SearchConfig config, Evaluator evaluator) {
+        this.evaluator = java.util.Objects.requireNonNull(evaluator, "evaluator");
         this.moveOrdering = config.moveOrdering();
         this.quietOrdering = config.moveOrdering() && config.quietOrdering();
         this.useNullMove = config.nullMove();
@@ -185,7 +192,7 @@ public final class Searcher {
         if (board.halfmoveClock() >= 100) return 0;                              // fifty-move draw
         if (board.isRepetition() || board.isInsufficientMaterial()) return 0;    // draw
         if (depth <= 0) return quiescence(board, ply, alpha, beta);
-        if (ply >= BUFFER_PLY - 2) return Evaluator.evaluate(board);             // safety net
+        if (ply >= BUFFER_PLY - 2) return evaluator.evaluate(board);             // safety net
 
         nodes++;
         if (timeIsUp()) stopped = true;
@@ -218,7 +225,7 @@ public final class Searcher {
         // Null-move pruning: if passing the turn still beats beta, this position is almost certainly
         // too good for the opponent to allow. Skipped in check, without pieces (zugzwang), and twice in a row.
         if (useNullMove && allowNull && !inCheck && depth >= 3 && beta < MATE_BOUND
-                && hasNonPawnMaterial(board, us) && Evaluator.evaluate(board) >= beta) {
+                && hasNonPawnMaterial(board, us) && evaluator.evaluate(board) >= beta) {
             board.makeNullMove();
             int score = -negamax(board, depth - 1 - NULL_MOVE_REDUCTION, ply + 1, -beta, -beta + 1, false);
             board.unmakeNullMove();
@@ -305,7 +312,7 @@ public final class Searcher {
         if (timeIsUp()) stopped = true;
         if (stopped) return 0;
 
-        int standPat = Evaluator.evaluate(board);
+        int standPat = evaluator.evaluate(board);
         if (ply >= BUFFER_PLY - 1) return standPat;       // safety net for absurdly long chains
         if (standPat >= beta) return beta;
         if (standPat > alpha) alpha = standPat;

@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SearcherTest {
 
+    private static final Evaluator EVALUATOR = new HandcraftedEvaluator();
     private static final String KIWIPETE =
             "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
 
@@ -252,7 +253,7 @@ class SearcherTest {
 
     /** Stand pat, or the best capture/promotion line. No pruning (only usable on simple positions). */
     private static int quiescenceUnpruned(Board board) {
-        int best = Evaluator.evaluate(board);
+        int best = EVALUATOR.evaluate(board);
         int[] moves = new int[MoveGenerator.MAX_MOVES];
         int n = MoveGenerator.generateLegal(board, moves);
         for (int i = 0; i < n; i++) {
@@ -266,7 +267,7 @@ class SearcherTest {
 
     /** Textbook alpha-beta quiescence, called with a full window so the result is exact. */
     private static int quiescenceAlphaBeta(Board board, int alpha, int beta) {
-        int standPat = Evaluator.evaluate(board);
+        int standPat = EVALUATOR.evaluate(board);
         if (standPat >= beta) return beta;
         if (standPat > alpha) alpha = standPat;
         int[] moves = new int[MoveGenerator.MAX_MOVES];

@@ -5,24 +5,25 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class EvaluatorTest {
+    private final HandcraftedEvaluator evaluator = new HandcraftedEvaluator();
 
     @Test
     void startPositionIsBalanced() {
-        assertEquals(0, Evaluator.evaluate(Board.startPosition()));
+        assertEquals(0, evaluator.evaluate(Board.startPosition()));
     }
 
     @Test
     void scoreIsRelativeToSideToMove() {
-        int white = Evaluator.evaluate(Board.fromFen("4k3/8/8/8/8/8/8/3QK3 w - - 0 1"));
-        int black = Evaluator.evaluate(Board.fromFen("4k3/8/8/8/8/8/8/3QK3 b - - 0 1"));
+        int white = evaluator.evaluate(Board.fromFen("4k3/8/8/8/8/8/8/3QK3 w - - 0 1"));
+        int black = evaluator.evaluate(Board.fromFen("4k3/8/8/8/8/8/8/3QK3 b - - 0 1"));
         assertTrue(white > 800);
         assertEquals(-white, black);
     }
 
     @Test
     void centralKnightBeatsCornerKnight() {
-        int centre = Evaluator.evaluate(Board.fromFen("4k3/8/8/8/4N3/8/8/4K3 w - - 0 1"));
-        int corner = Evaluator.evaluate(Board.fromFen("4k3/8/8/8/8/8/8/N3K3 w - - 0 1"));
+        int centre = evaluator.evaluate(Board.fromFen("4k3/8/8/8/4N3/8/8/4K3 w - - 0 1"));
+        int corner = evaluator.evaluate(Board.fromFen("4k3/8/8/8/8/8/8/N3K3 w - - 0 1"));
         assertTrue(centre > corner);
     }
 
@@ -37,8 +38,8 @@ class EvaluatorTest {
                 "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8"
         };
         for (String fen : fens) {
-            assertEquals(Evaluator.evaluate(Board.fromFen(fen)),
-                    Evaluator.evaluate(Board.fromFen(mirror(fen))),
+            assertEquals(evaluator.evaluate(Board.fromFen(fen)),
+                    evaluator.evaluate(Board.fromFen(mirror(fen))),
                     "mirror of " + fen);
         }
     }
