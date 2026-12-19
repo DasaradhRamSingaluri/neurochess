@@ -1,6 +1,7 @@
-/* Structure only: every colour comes from the active theme's -nc-* values. */
+/* Structure only: every colour comes from the active theme's -nc-* values. Sizes use em so they scale. */
 
 .root {
+    -fx-font-size: 13px;
     -fx-focus-color: -nc-accent;
     -fx-faint-focus-color: transparent;
 }
@@ -12,30 +13,44 @@
 .label {
     -fx-text-fill: -nc-text;
     -fx-font-family: "Consolas", "Courier New", monospace;
-    -fx-font-size: 13px;
     -fx-font-weight: bold;
 }
 
-.panel {
+/* The side panel is a ScrollPane (the frame) holding a VBox (the content). */
+.panel-frame {
     -fx-background-color: -nc-panel-bg;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
     -fx-border-color: -nc-border-light -nc-border-dark -nc-border-dark -nc-border-light;
     -fx-border-width: 4;
+}
+
+.panel-frame > .viewport {
+    -fx-background-color: -nc-panel-bg;
+}
+
+.panel-frame .corner {
+    -fx-background-color: -nc-panel-bg;
+}
+
+.panel-content {
+    -fx-background-color: -nc-panel-bg;
     -fx-padding: 12;
 }
 
 .title {
-    -fx-font-size: 28px;
+    -fx-font-size: 2.1em;
     -fx-text-fill: -nc-title;
     -fx-effect: dropshadow(one-pass-box, black, 0, 1.0, 3, 3);
 }
 
 .subtitle {
-    -fx-font-size: 12px;
+    -fx-font-size: 0.9em;
     -fx-text-fill: -nc-text-dim;
 }
 
 .status {
-    -fx-font-size: 15px;
+    -fx-font-size: 1.1em;
     -fx-text-fill: -nc-status-text;
     -fx-background-color: -nc-status-bg;
     -fx-border-color: -nc-border-dark;
@@ -44,20 +59,19 @@
 }
 
 .eval {
-    -fx-font-size: 24px;
+    -fx-font-size: 1.9em;
     -fx-text-fill: -nc-eval-text;
     -fx-effect: dropshadow(one-pass-box, black, 0, 1.0, 2, 2);
 }
 
 .info {
-    -fx-font-size: 11px;
+    -fx-font-size: 0.85em;
     -fx-text-fill: -nc-text-dim;
 }
 
 .section {
-    -fx-font-size: 11px;
+    -fx-font-size: 0.8em;
     -fx-text-fill: -nc-accent;
-    -fx-padding: 4 0 0 0;
 }
 
 .button {
@@ -69,7 +83,7 @@
     -fx-border-radius: 0;
     -fx-border-color: -nc-border-light -nc-border-dark -nc-border-dark -nc-border-light;
     -fx-border-width: 3;
-    -fx-padding: 6 12 6 12;
+    -fx-padding: 0.4em 0.8em 0.4em 0.8em;
     -fx-cursor: hand;
 }
 
@@ -150,6 +164,18 @@
 .scroll-bar .thumb {
     -fx-background-color: -nc-scroll-thumb;
     -fx-background-radius: 0;
+}
+
+.scroll-bar .increment-button,
+.scroll-bar .decrement-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.scroll-bar .increment-arrow,
+.scroll-bar .decrement-arrow {
+    -fx-shape: " ";
+    -fx-padding: 0;
 }
 
 .dialog-pane {

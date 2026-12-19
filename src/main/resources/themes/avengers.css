@@ -101,13 +101,13 @@
 
 .title {
     -fx-font-family: "Impact", "Arial Black", sans-serif;
-    -fx-font-size: 30px;
+    -fx-font-size: 2.3em;
 }
 
 .button {
     -fx-font-family: "Bahnschrift", "Segoe UI", sans-serif;
 }
 
-.panel {
+.panel-frame {
     -fx-effect: dropshadow(gaussian, rgba(0, 229, 255, 0.35), 16, 0.15, 0, 0);
 }

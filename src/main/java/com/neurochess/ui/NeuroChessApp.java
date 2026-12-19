@@ -35,6 +35,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.prefs.Preferences;
 
+import javafx.geometry.Pos;
+import javafx.geometry.Rectangle2D;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.layout.Region;
+import javafx.stage.Screen;
+
 public class NeuroChessApp extends Application {
 
     private static final String MODE_HUMAN = "Human vs Human";
@@ -100,12 +106,12 @@ public class NeuroChessApp extends Application {
         subtitle.getStyleClass().add("subtitle");
         status.getStyleClass().add("status");
         status.setWrapText(true);
-        status.setMinHeight(48);
+        status.setMinHeight(52);
         status.setMaxWidth(Double.MAX_VALUE);
         evalLabel.getStyleClass().add("eval");
+        evalLabel.setMinWidth(Region.USE_PREF_SIZE);
         engineInfo.getStyleClass().add("info");
         engineInfo.setWrapText(true);
-        engineInfo.setMinHeight(32);
         material.getStyleClass().add("info");
 
         modeBox.getItems().addAll(MODE_HUMAN, MODE_ENGINE);
@@ -114,9 +120,10 @@ public class NeuroChessApp extends Application {
         sideBox.setValue("Play as White");
         timeBox.getItems().addAll(TIME_LABELS);
         timeBox.setValue("1 s");
-        modeBox.setMaxWidth(Double.MAX_VALUE);
-        sideBox.setMaxWidth(Double.MAX_VALUE);
-        timeBox.setMaxWidth(Double.MAX_VALUE);
+        for (ComboBox<?> box : List.of(modeBox, sideBox, timeBox, themeBox)) {
+            box.setMaxWidth(Double.MAX_VALUE);
+            box.setMinWidth(0);
+        }
         sideBox.disableProperty().bind(modeBox.valueProperty().isNotEqualTo(MODE_ENGINE));
         timeBox.disableProperty().bind(modeBox.valueProperty().isNotEqualTo(MODE_ENGINE));
         modeBox.setOnAction(e -> newGame());      // handlers are attached after the initial values
@@ -129,7 +136,6 @@ public class NeuroChessApp extends Application {
         }
         themeBox.getItems().addAll(themes);
         themeBox.setValue(initial);
-        themeBox.setMaxWidth(Double.MAX_VALUE);
         themeBox.setOnAction(e -> applyTheme(themeBox.getValue()));
 
         Button undo = new Button("Undo");
@@ -138,36 +144,54 @@ public class NeuroChessApp extends Application {
         newGame.setOnAction(e -> newGame());
         Button flip = new Button("Flip");
         flip.setOnAction(e -> flipBoard());
+        HBox buttons = new HBox(6, undo, newGame, flip);
+        for (Button b : List.of(undo, newGame, flip)) {
+            b.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(b, Priority.ALWAYS);
+        }
+
+        HBox statusRow = new HBox(8, status, evalLabel);
+        statusRow.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(status, Priority.ALWAYS);
+
+        VBox sideField = field("Side", sideBox);
+        VBox timeField = field("Think time", timeBox);
+        HBox sideAndTime = new HBox(8, sideField, timeField);
+        for (VBox f : List.of(sideField, timeField)) {
+            f.setPrefWidth(1);                    // equal widths: the row's free space is shared evenly
+            HBox.setHgrow(f, Priority.ALWAYS);
+        }
 
         moveList.getStyleClass().add("moves");
-        moveList.setMinHeight(90);
+        moveList.setMinHeight(110);
+        moveList.setPrefHeight(160);
         VBox.setVgrow(moveList, Priority.ALWAYS);
 
-        VBox panel = new VBox(8,
-                title, subtitle, status, evalLabel, engineInfo,
-                section("Mode"), modeBox, sideBox,
-                section("Engine think time"), timeBox,
-                section("Theme"), themeBox,
-                new HBox(6, undo, newGame, flip),
-                material,
+        VBox content = new VBox(8,
+                title, subtitle, statusRow, engineInfo,
+                field("Mode", modeBox), sideAndTime, field("Theme", themeBox),
+                buttons, material,
                 section("Fallen (White)"), fallenWhite,
                 section("Fallen (Black)"), fallenBlack,
                 section("Chronicle"), moveList);
-        panel.getStyleClass().add("panel");
-        panel.setPadding(new Insets(12));
-        panel.setPrefWidth(310);
-        panel.setMinWidth(290);
+        content.getStyleClass().add("panel-content");
+
+        // The panel scrolls when the window is too small; when there is spare height the move list grows.
+        ScrollPane scroll = new ScrollPane(content);
+        scroll.getStyleClass().add("panel-frame");
+        scroll.setFitToWidth(true);
+        scroll.setFitToHeight(true);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
 
         boardView.setOnSquareClick(this::onSquareClicked);
         boardView.setClickablePredicate(this::isClickable);
 
-        BorderPane root = new BorderPane();
-        root.getStyleClass().add("root-pane");
-        root.setCenter(boardView);
-        root.setRight(panel);
-        root.setPadding(new Insets(8));
+        ResponsiveLayout layout = new ResponsiveLayout(boardView, scroll);
+        layout.getStyleClass().add("root-pane");
+        layout.setPadding(new Insets(8));
 
-        scene = new Scene(root, 1180, 860);
+        scene = new Scene(layout);
         scene.setOnKeyPressed(e -> {
             if (e.getCode() == KeyCode.F11) {
                 stage.setFullScreen(!stage.isFullScreen());
@@ -183,9 +207,17 @@ public class NeuroChessApp extends Application {
         applyTheme(initial);
         refresh();
 
+        // Size the window from the usable screen area (excludes the taskbar), so it always fits.
+        Rectangle2D screen = Screen.getPrimary().getVisualBounds();
+        double width = Math.min(1280, screen.getWidth() * 0.94);
+        double height = Math.min(860, screen.getHeight() * 0.94);
         stage.setTitle("NeuroChess");
-        stage.setMinWidth(980);
-        stage.setMinHeight(740);
+        stage.setMinWidth(Math.min(720, screen.getWidth() * 0.7));
+        stage.setMinHeight(Math.min(520, screen.getHeight() * 0.7));
+        stage.setWidth(width);
+        stage.setHeight(height);
+        stage.setX(screen.getMinX() + (screen.getWidth() - width) / 2);
+        stage.setY(screen.getMinY() + (screen.getHeight() - height) / 2);
         stage.setResizable(true);                 // enables the minimize and maximize buttons
         stage.setFullScreenExitHint("Press Esc to leave fullscreen");
         stage.setScene(scene);
@@ -202,6 +234,11 @@ public class NeuroChessApp extends Application {
         Label label = new Label(text.toUpperCase(Locale.ROOT));
         label.getStyleClass().add("section");
         return label;
+    }
+
+    /** A small caption above a control. */
+    private VBox field(String caption, Region control) {
+        return new VBox(2, section(caption), control);
     }
 
     // ---------- themes ----------
