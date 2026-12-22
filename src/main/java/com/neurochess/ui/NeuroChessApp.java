@@ -4,6 +4,7 @@ import com.neurochess.core.Board;
 import com.neurochess.core.Move;
 import com.neurochess.core.MoveGenerator;
 import com.neurochess.core.PieceType;
+import com.neurochess.core.PgnImporter;
 import com.neurochess.core.Side;
 import com.neurochess.core.Square;
 import com.neurochess.engine.SearchConfig;
@@ -16,8 +17,10 @@ import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
+import javafx.scene.control.Alert;
 import javafx.scene.control.ChoiceDialog;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.FileChooser;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.input.KeyCode;
@@ -34,6 +37,9 @@ import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.prefs.Preferences;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 
 import javafx.geometry.Pos;
 import javafx.geometry.Rectangle2D;
@@ -56,6 +62,7 @@ public class NeuroChessApp extends Application {
 
     // ---------- game state (touched only on the JavaFX thread) ----------
     private Board board = Board.startPosition();
+    private String gameStartFen = Board.START_FEN;
     private final List<Integer> moveHistory = new ArrayList<>();
     private final int[] legalMoves = new int[MoveGenerator.MAX_MOVES];
     private int legalCount;
@@ -167,13 +174,18 @@ public class NeuroChessApp extends Application {
         moveList.setPrefHeight(160);
         VBox.setVgrow(moveList, Priority.ALWAYS);
 
+        Button importPgn = new Button("Import PGN");
+        importPgn.setOnAction(e -> importPgn());
+        HBox chronicleHeader = new HBox(8, section("Chronicle"), importPgn);
+        chronicleHeader.setAlignment(Pos.CENTER_LEFT);
+
         VBox content = new VBox(8,
                 title, subtitle, statusRow, engineInfo,
                 field("Mode", modeBox), sideAndTime, field("Theme", themeBox),
                 buttons, material,
                 section("Fallen (White)"), fallenWhite,
                 section("Fallen (Black)"), fallenBlack,
-                section("Chronicle"), moveList);
+                chronicleHeader, moveList);
         content.getStyleClass().add("panel-content");
 
         // The panel scrolls when the window is too small; when there is spare height the move list grows.
@@ -337,6 +349,7 @@ public class NeuroChessApp extends Application {
     private void newGame() {
         cancelSearch();
         boardView.cancelAnimation();
+        gameStartFen = Board.START_FEN;
         board = Board.startPosition();
         moveHistory.clear();
         selected = Square.NONE;
@@ -345,6 +358,42 @@ public class NeuroChessApp extends Application {
         setEval(0, 0.5, "0.00");
         engineInfo.setText("");
         refresh();
+    }
+
+    private void importPgn() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Import PGN game");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("PGN files", "*.pgn", "*.PGN"));
+        File file = chooser.showOpenDialog(stage);
+        if (file == null) return;
+
+        try {
+            PgnImporter.Game game = PgnImporter.parse(Files.readString(file.toPath()));
+            Board importedBoard = Board.fromFen(game.startingFen());
+            for (int move : game.moves()) importedBoard.makeMove(move);
+
+            if (vsEngine()) modeBox.setValue(MODE_HUMAN);
+            cancelSearch();
+            boardView.cancelAnimation();
+            gameStartFen = game.startingFen();
+            board = importedBoard;
+            moveHistory.clear();
+            moveHistory.addAll(game.moves());
+            selected = Square.NONE;
+            manualFlip = false;
+            executor.submit(engine::newGame);
+            setEval(0, 0.5, "0.00");
+            engineInfo.setText("");
+            refresh();
+        } catch (IOException | RuntimeException ex) {
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.initOwner(stage);
+            alert.setTitle("Import failed");
+            alert.setHeaderText("Could not import PGN");
+            alert.setContentText(ex.getMessage());
+            alert.getDialogPane().getStylesheets().setAll(stylesheets);
+            alert.showAndWait();
+        }
     }
 
     private void cancelSearch() {
@@ -386,7 +435,7 @@ public class NeuroChessApp extends Application {
         thinking = engineMove;                        // only an engine move blocks the board
 
         // The search gets its own board (the game replayed from the start), so the UI board is never touched.
-        Board searchBoard = Board.startPosition();
+        Board searchBoard = Board.fromFen(gameStartFen);
         for (int m : moveHistory) searchBoard.makeMove(m);
         final Side mover = searchBoard.sideToMove();
         final long millis = engineMove
@@ -521,14 +570,20 @@ public class NeuroChessApp extends Application {
     private void updateMoveList() {
         moveRows.clear();
         StringBuilder row = new StringBuilder();
+        Board position = Board.fromFen(gameStartFen);
         for (int i = 0; i < moveHistory.size(); i++) {
             String uci = Move.toUci(moveHistory.get(i));
-            if (i % 2 == 0) {
-                if (i > 0) moveRows.add(row.toString());
-                row = new StringBuilder((i / 2 + 1) + ". " + uci);
+            if (position.sideToMove() == Side.WHITE) {
+                if (row.length() > 0) moveRows.add(row.toString());
+                row = new StringBuilder(position.fullmoveNumber() + ". " + uci);
             } else {
-                row.append("   ").append(uci);
+                if (row.length() == 0) {
+                    row = new StringBuilder(position.fullmoveNumber() + "... " + uci);
+                } else {
+                    row.append("   ").append(uci);
+                }
             }
+            position.makeMove(moveHistory.get(i));
         }
         if (row.length() > 0) moveRows.add(row.toString());
         if (!moveRows.isEmpty()) moveList.scrollTo(moveRows.size() - 1);

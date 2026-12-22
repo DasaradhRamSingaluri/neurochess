@@ -1,41 +1,22 @@
-        # ♟️ NeuroChess
+# NeuroChess
 
-**A chess engine and desktop chess application built from scratch in Java 25.**
+A chess engine and desktop game built from scratch in **Java 25** with **JavaFX**: bitboard move generation validated with perft, a search engine with alpha-beta pruning and modern pruning heuristics, and a resizable pixel-art UI with CSS-driven themes.
 
-<<<<<<< HEAD
-NeuroChess combines a custom bitboard-based chess engine, an alpha-beta search system with configurable optimizations, and a JavaFX desktop interface with pixel-art graphics and selectable themes.
-=======
 The long-term goal is two selectable evaluators that can be compared on identical positions:
->>>>>>> fce9ca0 (quick fix)
 
-The project has two planned engine variants:
+- **NeuroChess Classic** (built): hand-written search with a handcrafted evaluation.
+- **NeuroChess Neural** (planned): the same search driven by a CNN position evaluator trained in PyTorch and exported to ONNX.
 
-<<<<<<< HEAD
-- **NeuroChess Classic** — implemented. Uses a handcrafted evaluation function and configurable search algorithms.
-- **NeuroChess Neural** — in development. The goal is to use a CNN evaluator trained with PyTorch and integrated into Java through ONNX Runtime.
-=======
 The desktop app currently uses the handcrafted evaluator and includes two switchable themes: Dungeon and Avengers.
 
 | Avengers theme | Dungeon theme |
 |---|---|
 | ![NeuroChess Avengers theme](docs/screenshots/avengers.jpg) | ![NeuroChess Dungeon theme](docs/screenshots/dungeon.jpg) |
->>>>>>> fce9ca0 (quick fix)
 
 ---
 
-## Features
+## Highlights
 
-<<<<<<< HEAD
-- **Custom chess core:** Bitboard-based board representation, move generation, attack detection and make/unmake operations.
-- **Complete chess rules:** Castling, en passant, promotions, check, checkmate, stalemate, repetition, the fifty-move rule and insufficient material.
-- **Search engine:** Negamax, alpha-beta pruning, iterative deepening, quiescence search and transposition tables.
-- **Configurable search:** Basic, Exact and Strong configurations with independently switchable search optimizations.
-- **Move ordering:** MVV-LVA, transposition-table moves, killer moves and history heuristics.
-- **Desktop application:** Human vs Engine and Human vs Human gameplay.
-- **Custom interface:** Pixel-art chess pieces, animated moves, evaluation gauge and responsive JavaFX layout.
-- **Themes:** Dungeon and Avengers(Civil War)-inspired themes, switchable while playing.
-- **Automated testing:** 138 JUnit test cases.
-=======
 - **Complete chess rules** on a bitboard core: castling, en passant, promotions, check, pins, stalemate, fifty-move rule, threefold repetition and insufficient material.
 - **Move generation validated with perft**: node counts match the published reference values on the start position (to depth 6) and five standard stress-test positions, at about 17 million nodes per second.
 - **Search engine** with negamax and alpha-beta pruning, iterative deepening with time control, quiescence search, a transposition table (Zobrist hashing), MVV-LVA / killer / history move ordering, null-move pruning, late move reductions and check extensions.
@@ -44,146 +25,91 @@ The desktop app currently uses the handcrafted evaluator and includes two switch
 - **CSS-driven themes:** a theme is one CSS file that styles both the side panel and the canvas-drawn board. Two themes ship (Dungeon, Avengers), switchable live.
 - **Responsive, crisp rendering:** the window scales from small laptops to fullscreen, the panel moves below the board on tall windows, and the pixel art is drawn in device pixels so it stays sharp on 125% and 150% displays.
 - **138 automated JUnit test cases** (including each parameterized case).
->>>>>>> fce9ca0 (quick fix)
 
-## Screenshots
+## Tech stack
 
-<img width="1260" height="673" alt="avengers" src="https://github.com/user-attachments/assets/85337e16-fc76-4274-badc-f692daa3a39b" />
-
-<img width="1264" height="674" alt="dungeon" src="https://github.com/user-attachments/assets/e5b223f3-fee6-4bed-ad11-737ff3148b08" />
-
-
-## Tech Stack
-
-| Area | Technology |
+| Area | Tool |
 |---|---|
-| Language | Java 25 |
-| Desktop UI | JavaFX 25 |
-| Build system | Maven |
-| Testing | JUnit 5 |
-| Chess representation | Bitboards |
-| Search | Negamax + Alpha-Beta |
-| Neural training (planned) | Python + PyTorch |
-| Model deployment (planned) | ONNX Runtime |
+| Language | Java 25 (LTS) |
+| UI | JavaFX 25 (Canvas, CSS) |
+| Build | Maven |
+| Tests | JUnit 5 |
+| ML (planned) | PyTorch, ONNX, trained on Kaggle's free GPU |
+
+## Running the project
+
+1. Open the project in IntelliJ IDEA with JDK 25 and let Maven finish importing.
+2. Run `com.neurochess.ui.Launcher` (not `NeuroChessApp`; the launcher avoids the "JavaFX runtime components are missing" error).
+3. Run the tests from the `src/test/java` folder (right-click, Run All Tests).
+
+Command-line tools (run each `main` from IntelliJ):
+
+| Class | What it does |
+|---|---|
+| `Perft` | Counts positions to depth 6 from the start position and prints nodes per second |
+| `Searcher` | Compares the basic, exact and strong search configurations by nodes and time, then runs timed searches |
+| `Match` | Plays the strong configuration against the exact one and prints W/D/L and an Elo estimate. Optional arguments: rounds, milliseconds per move |
+
+## Controls
+
+| Action | How |
+|---|---|
+| Move | Click a piece, then a highlighted square (green gems = moves, red brackets = captures) |
+| Undo | Undo button or `Ctrl+Z` (against the engine it steps back to your turn) |
+| New game | New game button or `Ctrl+N` |
+| Flip board | Flip button or `Ctrl+F` (the board also flips automatically when you play Black) |
+| Import a game | Import PGN beside the Chronicle move list |
+| Fullscreen | `F11` (`Esc` to leave). The window also minimizes, maximizes and resizes freely |
+| Mode, side, think time, theme | Dropdowns in the side panel (the theme choice is remembered) |
 
 ---
 
-## Getting Started
+## Architecture
 
-### Requirements
-
-- JDK 25
-- IntelliJ IDEA (recommended)
-- Maven
-
-### Run the application
-
-1. Clone the repository:
-
-   ```bash
-   git clone https://github.com/DasaradhRamSingaluri/neurochess.git
-   ```
-
-2. Open the project in IntelliJ IDEA.
-3. Configure JDK 25 and allow Maven to finish importing.
-4. Run:
-
-   ```text
-   com.neurochess.ui.Launcher
-   ```
-
-   Use `Launcher`, rather than running `NeuroChessApp` directly, to avoid JavaFX runtime configuration issues.
-
-### Run tests
-
-Open `src/test/java` in IntelliJ IDEA, right-click and select **Run All Tests**.
-
----
-
-## Project Architecture
-
-```text
-neurochess/
-├── src/
-│   ├── main/
-│   │   ├── java/com/neurochess/
-│   │   │   ├── core/
-│   │   │   │   ├── Board
-│   │   │   │   ├── Move
-│   │   │   │   ├── MoveGenerator
-│   │   │   │   ├── Attacks
-│   │   │   │   └── Perft
-│   │   │   │
-│   │   │   ├── engine/
-│   │   │   │   ├── Evaluator
-│   │   │   │   ├── Searcher
-│   │   │   │   ├── SearchConfig
-│   │   │   │   ├── SearchResult
-│   │   │   │   ├── TranspositionTable
-│   │   │   │   └── Match
-│   │   │   │
-│   │   │   └── ui/
-│   │   │       ├── Launcher
-│   │   │       ├── NeuroChessApp
-│   │   │       ├── BoardView
-│   │   │       ├── ResponsiveLayout
-│   │   │       ├── PixelSprites
-│   │   │       └── ThemeManager
-│   │   │
-│   │   └── resources/
-│   │       └── themes/
-│   │           ├── base.css
-│   │           ├── dungeon.css
-│   │           ├── avengers.css
-│   │           └── index.txt
-│   │
-│   └── test/java/com/neurochess/
-│       ├── core/
-│       ├── engine/
-│       └── ui/
-│
-└── README.md
+```
+src/
+├── main/
+│   ├── java/com/neurochess/
+│   │   ├── core/     Side, PieceType, Square, Board, Move, Attacks, MoveGenerator, Perft
+│   │   ├── engine/   Evaluator, Searcher, SearchConfig, SearchResult, TranspositionTable, Match
+│   │   └── ui/       Launcher, NeuroChessApp, BoardView, ResponsiveLayout, CapturedPanel,
+│   │                 PixelSprites, PixelFont, Theme, ThemeManager
+│   └── resources/themes/   base.css, dungeon.css, avengers.css, index.txt
+└── test/java/com/neurochess/
+    ├── core/     Square, Board, Move, Attacks, MoveGenerator, MakeUnmake, LegalMove, Perft,
+    │             Zobrist, DrawRules, NullMove tests
+    ├── engine/   Evaluator, Searcher, TranspositionTable tests
+    └── ui/       PixelAssets, Theme tests
 ```
 
-The `core` and `engine` packages have no JavaFX dependency. This keeps the chess logic independent of the desktop interface.
+`core` and `engine` have no JavaFX dependency, so the chess logic and search can be tested and reused independently of the UI. The UI never decides whether a move is legal: it asks `MoveGenerator` for the legal moves and derives everything from that list.
 
-The UI requests legal moves from the chess engine rather than implementing chess rules itself.
+### Chess core (`core`)
 
----
+- **Squares and bitboards.** Squares are ints 0-63 (a1 = 0, h8 = 63). `Board` keeps 12 bitboards (`long[2][6]`) plus castling rights, en passant square and clocks. Bitwise operations make move generation and attack detection fast.
+- **Moves are packed into a single `int`** (6 bits from, 6 bits to, 4 bits of flags for captures, promotions, castling, en passant), so move lists need no allocation.
+- **Make / unmake in place.** `makeMove` records everything needed to undo the move on a history stack, so search never copies the board. Castling rights use a per-square mask table, and en passant removes the pawn behind the destination square.
+- **Attack detection works backwards** from the target square, intersecting precomputed knight, king and pawn tables and ray-walked slider attacks with the attacker's pieces.
+- **Legal moves** are the pseudo-legal moves that do not leave the mover's king attacked. Castling additionally requires the king not to be in check and not to cross an attacked square.
+- **Zobrist hashing** is updated incrementally by `makeMove` / `unmakeMove`. The en passant file is hashed only when an enemy pawn can actually capture, so positions that are really identical hash the same.
+- **Draw rules:** `repetitionCount()` scans the history back to the last irreversible move, `isInsufficientMaterial()` covers K vs K, K+minor vs K and same-colour bishops, plus the fifty-move rule.
+- **Null move** (`makeNullMove` / `unmakeNullMove`) passes the turn for null-move pruning.
 
-## Chess Core
+### Perft validation
 
-The chess engine uses a bitboard representation.
+Perft counts every leaf position reachable in exactly *n* legal moves. The totals for well-known positions are published, so matching them is strong evidence that move generation is right. All counts below match the reference values.
 
-- Each square is represented by an integer from 0 to 63 (`a1 = 0`, `h8 = 63`).
-- The board maintains twelve bitboards using `long[2][6]`.
-- Moves are encoded into a single integer to reduce object allocation.
-- Make/unmake operations update the board in place, avoiding expensive board copies during search.
-- Attack detection uses precomputed knight, king and pawn tables, along with sliding-piece attack calculations.
-- Zobrist hashing is updated incrementally during moves.
-
-Draw detection includes repetition, insufficient material and the fifty-move rule.
-
-## Perft Validation
-
-Perft counts the number of legal positions reachable after a specified number of moves. It is used to validate move generation independently of the search algorithm.
-
-The starting-position results:
-
-| Depth | Expected nodes |
-|---:|---:|
+| Depth | Nodes (start position) |
+|---|---|
 | 1 | 20 |
 | 2 | 400 |
 | 3 | 8,902 |
 | 4 | 197,281 |
 | 5 | 4,865,609 |
-| 6 | 119,060,324 |
+| 6 | 119,060,324 (about 17 M nodes/s, single thread) |
 
-The test suite also covers Kiwipete and standard stress-test positions involving castling, en passant, promotions and pins.
+The test suite also checks Kiwipete, the endgame position (Position 3), and Positions 4, 5 and 6, which stress castling, en passant, promotions and pins. `Perft.divide` prints the count under each root move, which pinpoints a faulty move when a total is wrong.
 
-<<<<<<< HEAD
-The measured depth-six throughput was approximately 17 million nodes per second in the recorded benchmark.
-=======
 ### Evaluation (`Evaluator` and `HandcraftedEvaluator`)
 
 `Evaluator` is the injection point for position scoring; `Searcher` accepts an evaluator instance and defaults to `HandcraftedEvaluator`. The current implementation adds material (pawn 100, knight 320, bishop 330, rook 500, queen 900) to piece-square tables from the "Simplified Evaluation Function" (Chess Programming Wiki). The king switches to a centralising endgame table when combined non-pawn material is 2600 or less. Scores are in centipawns from the side-to-move perspective, and tests check colour-and-rank-mirrored positions and evaluator injection. A neural evaluator is planned, not yet implemented.
@@ -241,157 +167,58 @@ These are environment-dependent measurements, not performance guarantees. Fixed-
 ### Engine-vs-engine match
 
 `Match` plays the `strong` configuration (A) against the `exact` configuration (B) from 12 opening positions with both colours, at a fixed time per move, with draw rules and win adjudication (a lead of 7 pawns or more for several searches in a row). The Elo difference is computed from the score; with a few dozen games the error bar is roughly plus or minus 100 Elo. No verified match result has been recorded yet, so no outcome or Elo estimate is reported here. Both configurations currently use the default handcrafted evaluator; neural-vs-classic matches remain future work.
->>>>>>> fce9ca0 (quick fix)
 
 ---
 
-## Evaluation Function
+## User interface
 
-NeuroChess Classic currently uses a handcrafted evaluation function.
-
-It includes:
-
-- Material values:
-  - Pawn: 100
-  - Knight: 320
-  - Bishop: 330
-  - Rook: 500
-  - Queen: 900
-- Piece-square tables based on the Simplified Evaluation Function from the Chess Programming Wiki.
-- A separate king piece-square table for the endgame.
-
-The evaluation score is expressed from the perspective of the side to move.
-
-The `Evaluator` interface allows alternative evaluation implementations without rewriting the search engine.
-
----
-
-## Search Engine
-
-The searcher uses negamax with alpha-beta pruning.
-
-Its search features include:
-
-| Technique | Purpose |
-|---|---|
-| Negamax + Alpha-Beta | Avoids searching branches that cannot affect the result |
-| Iterative Deepening | Searches progressively deeper until the time limit |
-| Quiescence Search | Continues tactical capture sequences beyond the nominal depth |
-| Transposition Table | Reuses previously searched positions |
-| Zobrist Hashing | Identifies board positions efficiently |
-| MVV-LVA | Prioritizes promising captures |
-| Killer Moves | Prioritizes quiet moves that previously caused cutoffs |
-| History Heuristic | Learns which quiet moves are useful during a search |
-| Null-Move Pruning | Uses a reduced search after a hypothetical pass |
-| Late-Move Reductions | Searches selected late quiet moves at reduced depth |
-| Check Extensions | Adds search depth after checking moves |
-
-### Search Configurations
-
-`SearchConfig` allows search features to be enabled or disabled independently.
-
-| Configuration | Features | Search characteristics |
-|---|---|---|
-| Basic | MVV-LVA ordering | Baseline search |
-| Exact | Basic + transposition table + killers + history | Avoids heuristic depth reductions and null-move pruning |
-| Strong | Exact + null-move pruning + LMR + check extensions | More aggressive search optimizations |
-
-The Exact configuration is tested against an unpruned minimax reference. Strong enables heuristics that can affect search results and therefore requires separate tactical and playing-strength evaluation.
-
----
-
-## Search Benchmarks
-
-The following results were recorded using `Searcher.main()` on the starting position.
-
-### Fixed-depth search
-
-| Depth | Basic nodes | Exact nodes | Strong nodes |
-|---:|---:|---:|---:|
-| 1 | 20 | 20 | 20 |
-| 2 | 238 | 133 | 133 |
-| 3 | 2,630 | 842 | 842 |
-| 4 | 25,385 | 3,304 | 1,032 |
-| 5 | 207,186 | 13,730 | 7,599 |
-| 6 | 1,471,589 | 62,583 | 15,680 |
-
-### Timed search
-
-| Time limit | Configuration | Depth reached | Nodes searched | Nodes/second |
-|---:|---|---:|---:|---:|
-| 1 second | Exact | 8 | 2,322,432 | 2.28M |
-| 1 second | Strong | 10 | 1,948,672 | 1.93M |
-| 3 seconds | Exact | 9 | 8,630,272 | 2.88M |
-| 3 seconds | Strong | 12 | 6,078,466 | 2.02M |
-
-**Observations:**
-
-- Exact searches substantially fewer nodes than Basic in the tested positions.
-- Strong reduces node counts further through heuristic pruning.
-- Strong reached greater nominal depths in the timed tests.
-- Greater search depth and lower node count do not automatically prove stronger chess performance.
-
-These are benchmark observations from the starting position, not a general playing-strength measurement. Results may vary with hardware, JVM warm-up, position and search configuration.
-
----
-
-## Desktop Interface
-
-The application uses JavaFX with a custom Canvas-based chessboard.
-
-### Features
-
-- Human vs Engine and Human vs Human modes.
-- Background engine searching.
-- Evaluation gauge with centipawn and mate-score display.
-- Move animation and legal-move highlighting.
-- Undo and board flipping.
-- Responsive window layout.
-- Pixel-art chess pieces.
-
-### Controls
-
-| Action | Control |
-|---|---|
-| Move | Click a piece, then a highlighted destination |
-| Undo | Undo button or `Ctrl + Z` |
-| New game | New game button or `Ctrl + N` |
-| Flip board | Flip button or `Ctrl + F` |
-| Fullscreen | `F11` |
-| Exit fullscreen | `Esc` |
-| Change theme | Theme dropdown |
+- **Board.** A `Canvas`-based `BoardView` with two layers: a static layer (wall, frame, tiles, coordinates) redrawn only on resize, flip or theme change, and a dynamic layer (highlights, pieces, hints, animation). Pieces are 16x16 sprites drawn by hand in code, recoloured per theme.
+- **Crisp at any scaling.** All drawing happens in device pixels (the graphics context is scaled by the inverse of the window's render scale), sprite pixels are whole device pixels, and image smoothing is off, so the art is never resampled on 125% or 150% displays.
+- **Engine on a background thread.** Each search runs on its own board (the game replayed from the start), so the UI board is never touched. A search id discards stale results when you undo, start a new game, or move. In human vs human the engine runs a short background analysis to drive the evaluation gauge.
+- **Evaluation gauge and readout.** A gauge beside the board, the score in the panel, and mate scores shown as `+M3` or `-M2`. At the end of a game it shows the result (`1-0`, `0-1`, `1/2-1/2`).
+- **Responsive layout (`ResponsiveLayout`).** On a wide window the board fills the left and the panel sits on the right (a clamped fraction of the width). On a tall or narrow window the panel moves below the board. The panel scrolls when it does not fit, and the base font scales with the window. The initial window size comes from the screen's usable area, so it always fits.
 
 ### Themes
 
-The application currently includes two themes:
+A theme is a CSS file. Its `-nc-*` declarations are used twice: JavaFX applies them to the side panel as looked-up colours (through `base.css`), and a small parser reads the same file to colour the canvas-drawn board.
 
-- Dungeon
-- Avengers-inspired
+```
+resources/themes/
+├── base.css       panel structure; every colour is a -nc-* variable
+├── dungeon.css    the default theme; also supplies any value another theme leaves out
+├── avengers.css
+└── index.txt      one theme id per line
+```
 
-Themes are CSS-driven. Their colour definitions are shared between the JavaFX side panel and the Canvas-rendered board.
+Each theme is validated when it loads; a theme with a bad value is skipped with a message naming the value instead of crashing the app.
 
-New themes can be added by creating a CSS file and registering its ID in `themes/index.txt`.
+**Adding a theme:**
+
+1. Copy `dungeon.css` to `themes/forest.css` and keep only the values you want to change (everything else falls back to Dungeon).
+2. Add `forest` to `themes/index.txt`.
+3. Run the app and pick it in the Theme dropdown.
+
+What a theme can control:
+
+| Area | Tokens (all prefixed `-nc-`) |
+|---|---|
+| Text | `name`, `title-text`, `subtitle-text` |
+| Side panel | `window-bg`, `panel-bg`, `border-light`, `border-dark`, `text`, `accent`, `button-*`, `field-*`, `list-*`, and more |
+| Background wall | `wall-style` (`"brick"` or `"grid"`), `wall-1` to `wall-4`, `wall-line`, `wall-light`, `wall-glow`, `wall-vignette` |
+| Frame | `frame`, `frame-grain-*`, `frame-outline`, `frame-stripe`, `inlay`, `inlay-dark`, `stud*` (including a glow) |
+| Tiles | `tile-light`, `tile-dark`, `tile-noise` (0 to 1), `tile-cracks` (0 or 1), `tile-inset`, `tile-bevel-*` |
+| Highlights | `last-move`, `selected`, `check`, `hint`, `capture-hint`, `hover`, and their borders |
+| Gauge and text | `eval-*`, `coord`, `coord-shadow`, `piece-shadow` |
+| Pieces | `white-*` and `black-*` (outline, body, highlight, shade) |
+
+Board colours must be plain colours (`#rrggbb` or `rgba(...)`). Any normal CSS rules written after the values (fonts, effects) override `base.css` for that theme, which is how Avengers sets its fonts and panel glow.
+
+The Avengers theme is a colour-inspired homage (tech HUD wall, red and gold metal frame, arc-reactor studs, heroes in red and gold against purple enemies). It uses no logos or official artwork.
 
 ---
 
-## Testing
+## Tests
 
-<<<<<<< HEAD
-The project currently has **138 automated JUnit test cases**.
-
-| Area | Coverage |
-|---|---|
-| Core | Board representation, squares, moves and attack detection |
-| Move generation | Legal moves, castling, en passant, promotions, pins and checks |
-| Make/Unmake | Board restoration and move-state consistency |
-| Perft | Standard reference-position node counts |
-| Zobrist | Incremental hashing and transposition consistency |
-| Draw rules | Repetition, insufficient material and fifty-move rule |
-| Evaluator | Material scoring, side-to-move perspective and symmetry |
-| Searcher | Alpha-beta, quiescence, move ordering, pruning and timed search |
-| Transposition Table | Storage, probing, replacement and mate-score handling |
-| UI | Pixel assets and theme validation |
-=======
 | Area | Test class | What it verifies |
 |---|---|---|
 | core | `SquareTest`, `BoardTest`, `MoveTest`, `AttacksTest` | Coordinates, FEN round trips and validation, move encoding, attack tables |
@@ -408,68 +235,22 @@ The project currently has **138 automated JUnit test cases**.
 The most recent IntelliJ JUnit regression run executed 138 tests: 138 passed, 0 failed, 0 skipped. The full Maven test lifecycle has not been verified.
 
 ## Design decisions
->>>>>>> fce9ca0 (quick fix)
 
----
+- **Perft before search.** Move generation was proven correct against published counts before any search code was written.
+- **Exactness is tested, heuristics are isolated.** Features that cannot change a score (ordering, the table, killers, history) are compared against a plain minimax reference. Features that can (null move, reductions, extensions) sit behind `SearchConfig` and are covered by tactical and node-count tests plus engine-vs-engine matches.
+- **Themes as data.** Colours live in CSS files, not code, so a new look needs no Java changes.
+- **Device-pixel rendering.** Drawing in device pixels with integer sprite scales avoids the blur that appears when a canvas is scaled by a fractional display factor.
 
-## Known Limitations
+## Known limitations
 
-- Quiescence search currently searches captures and promotions, but does not search checking moves.
-- The handcrafted evaluation is relatively basic: it does not yet include detailed mobility, pawn-structure or king-safety evaluation.
-- There is no opening book.
-- Search is currently single-threaded.
-- Moves are displayed in coordinate notation rather than standard algebraic notation.
-- UI behaviour has been manually tested; automated UI testing is not yet implemented.
-
----
+- Quiescence search does not search checks, so it can miss tactics that need a checking move at the horizon.
+- The evaluation is basic (material and piece-square tables only; no mobility, pawn structure or king safety terms), and there is no opening book.
+- The search is single-threaded.
+- The move list uses coordinate notation (`e2e4`) rather than standard algebraic notation.
+- The UI has no automated tests; it was verified by playing scripted checks (fool's mate, castling, en passant, promotion, undo, resizing).
 
 ## Roadmap
 
-<<<<<<< HEAD
-### Completed
-
-- [x] Bitboard chess core and legal move generation
-- [x] FEN support and make/unmake operations
-- [x] Perft validation
-- [x] Classic handcrafted evaluator
-- [x] Alpha-beta search and iterative deepening
-- [x] Quiescence search and transposition table
-- [x] Move-ordering heuristics
-- [x] Configurable Basic, Exact and Strong search
-- [x] JavaFX desktop application
-- [x] Responsive pixel-art interface and themes
-- [x] Evaluator interface and engine-vs-engine framework
-
-### In Progress / Planned
-
-- [ ] Generate a large chess-position dataset
-- [ ] Train a CNN evaluator from scratch using PyTorch
-- [ ] Export the trained model to ONNX
-- [ ] Integrate ONNX Runtime into the Java engine
-- [ ] Add selectable Classic and Neural engine modes
-- [ ] Compare both evaluators using identical positions and time controls
-- [ ] Improve evaluation with additional chess features
-- [ ] Add standard algebraic notation
-- [ ] Add game clocks and PGN import/export
-- [ ] Implement UCI protocol support
-
----
-
-## Design Philosophy
-
-**Correctness before strength.**
-
-NeuroChess was developed by validating the chess core independently before building the search engine.
-
-The project separates:
-
-- Chess rules from the user interface.
-- Evaluation from search.
-- Exact search optimizations from heuristic pruning.
-- The current Classic engine from the planned Neural evaluator.
-
-This architecture makes it possible to experiment with different evaluation functions and search strategies without rewriting the entire engine.
-=======
 - [x] Bitboard chess core, FEN, make/unmake, legal moves, perft validation
 - [x] Classic engine: alpha-beta, iterative deepening, quiescence, transposition table, ordering heuristics, null move, reductions, extensions
 - [x] Playable JavaFX app with evaluation gauge, animation, undo, flipping
@@ -478,16 +259,11 @@ This architecture makes it possible to experiment with different evaluation func
 - [x] Engine-vs-engine harness for comparing search configurations with the handcrafted evaluator
 - [ ] Python training pipeline and CNN evaluator (PyTorch, Kaggle GPU)
 - [ ] ONNX export and Java integration for NeuroChess Neural mode
-- [ ] Standard algebraic notation, game clocks, PGN import/export
+- [x] PGN import into the board and move list
+- [ ] Standard algebraic notation, game clocks, PGN export
 - [ ] UCI protocol support
 - [ ] More themes
->>>>>>> fce9ca0 (quick fix)
 
 ## Credits
 
-- Piece-square tables: [Chess Programming Wiki – Simplified Evaluation Function](https://www.chessprogramming.org/Simplified_Evaluation_Function)
-- Perft reference positions and chess-engine development resources: [Chess Programming Wiki](https://www.chessprogramming.org/)
-
----
-
-**NeuroChess — Exploring the intersection of chess programming, search algorithms and neural evaluation.**
+- Piece-square tables follow the "Simplified Evaluation Function" and the perft reference values come from the Chess Programming Wiki.
