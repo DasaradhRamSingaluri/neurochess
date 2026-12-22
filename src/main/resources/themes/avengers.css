@@ -1,104 +1,114 @@
-/* NeuroChess theme: Avengers (colour-inspired homage: tech HUD wall, red and gold armour, arc-reactor studs). */
+
+/* NeuroChess Theme: Avengers — Endgame-inspired */
 
 .root {
     -nc-name: "Avengers";
     -nc-title-text: "NEUROCHESS";
     -nc-subtitle-text: "~ Avengers, Assemble! ~";
 
-    /* ---- side panel ---- */
-    -nc-window-bg: #070d1a;
-    -nc-panel-bg: #0c1730;
-    -nc-border-light: #00e5ff;
-    -nc-border-dark: #006a80;
-    -nc-text: #e6f1ff;
-    -nc-text-dim: #7fa3c7;
-    -nc-accent: #ffd54a;
-    -nc-title: #ff3b3b;
-    -nc-status-bg: #08111f;
+    /* Side panel */
+    -nc-window-bg: #080d15;
+    -nc-panel-bg: #111b29;
+    -nc-border-light: #d6a52e;
+    -nc-border-dark: #593b20;
+    -nc-text: #edf2f7;
+    -nc-text-dim: #9aa9bb;
+    -nc-accent: #f5b82e;
+    -nc-title: #e32636;
+    -nc-status-bg: #080d15;
     -nc-status-text: #ffffff;
-    -nc-eval-text: #00e5ff;
-    -nc-button-bg: #8b1220;
+    -nc-eval-text: #00cfe8;
+
+    -nc-button-bg: #9e1724;
     -nc-button-text: #ffffff;
-    -nc-button-hover: #b5172a;
-    -nc-button-pressed: #5c0b15;
-    -nc-field-bg: #12233f;
-    -nc-field-button: #1b3a66;
-    -nc-popup-bg: #0c1730;
-    -nc-popup-hover: #8b1220;
-    -nc-list-bg: #dfe8f5;
-    -nc-list-alt: #c9d6ea;
-    -nc-list-text: #0b1426;
-    -nc-list-border: #006a80;
-    -nc-scroll-bg: #08111f;
-    -nc-scroll-thumb: #1b6f8a;
-    -nc-dialog-header: #12233f;
+    -nc-button-hover: #c52232;
+    -nc-button-pressed: #64101a;
 
-    /* ---- board: HUD grid wall ---- */
+    -nc-field-bg: #18283a;
+    -nc-field-button: #174a78;
+    -nc-popup-bg: #111b29;
+    -nc-popup-hover: #9e1724;
+
+    -nc-list-bg: #dce3eb;
+    -nc-list-alt: #c6d0dc;
+    -nc-list-text: #101722;
+    -nc-list-border: #174a78;
+
+    -nc-scroll-bg: #080d15;
+    -nc-scroll-thumb: #52677e;
+    -nc-dialog-header: #18283a;
+
+    /* Board background: metallic HUD */
     -nc-wall-style: "grid";
-    -nc-wall-1: #0b1426;
-    -nc-wall-2: #0d1a30;
-    -nc-wall-3: #0a1222;
-    -nc-wall-4: #0f1f38;
-    -nc-wall-line: #1b3a66;
-    -nc-wall-light: #2f6fb3;
-    -nc-wall-glow: rgba(0, 180, 255, 0.16);
-    -nc-wall-vignette: rgba(0, 0, 0, 0.68);
+    -nc-wall-1: #101722;
+    -nc-wall-2: #172334;
+    -nc-wall-3: #0b111b;
+    -nc-wall-4: #1c2938;
+    -nc-wall-line: #35485d;
+    -nc-wall-light: #d6a52e;
+    -nc-wall-glow: rgba(0, 207, 232, 0.12);
+    -nc-wall-vignette: rgba(0, 0, 0, 0.75);
 
-    /* ---- board: red metal frame, gold stripe, glowing arc-reactor studs ---- */
-    -nc-frame: #6b0f1a;
-    -nc-frame-grain-light: #8a1c28;
-    -nc-frame-grain-dark: #4a0a12;
-    -nc-frame-outline: #1a0508;
-    -nc-frame-stripe: #ffd54a;
-    -nc-inlay: #ffd54a;
-    -nc-inlay-dark: #a37a00;
-    -nc-stud: #7df9ff;
-    -nc-stud-light: #e8ffff;
-    -nc-stud-dark: #0097b2;
-    -nc-stud-glow: rgba(0, 229, 255, 0.35);
+    /* Metallic red and gold frame */
+    -nc-frame: #77121d;
+    -nc-frame-grain-light: #bd2835;
+    -nc-frame-grain-dark: #390b12;
+    -nc-frame-outline: #08090c;
+    -nc-frame-stripe: #f5b82e;
+    -nc-inlay: #dca82c;
+    -nc-inlay-dark: #77500c;
 
-    /* ---- board: steel and navy tech panels ---- */
-    -nc-tile-light: #d3dbe6;
-    -nc-tile-dark: #2e4a73;
-    -nc-tile-noise: 0.3;
+    /* Arc reactor studs */
+    -nc-stud: #00cfe8;
+    -nc-stud-light: #c8fbff;
+    -nc-stud-dark: #087d9b;
+    -nc-stud-glow: rgba(0, 207, 232, 0.28);
+
+    /* Chessboard */
+    -nc-tile-light: #cbd5df;
+    -nc-tile-dark: #244b70;
+    -nc-tile-noise: 0.18;
     -nc-tile-cracks: 0;
-    -nc-tile-inset: rgba(255, 255, 255, 0.14);
-    -nc-tile-bevel-light: rgba(255, 255, 255, 0.24);
-    -nc-tile-bevel-dark: rgba(0, 0, 0, 0.32);
+    -nc-tile-inset: rgba(255, 255, 255, 0.10);
+    -nc-tile-bevel-light: rgba(255, 255, 255, 0.22);
+    -nc-tile-bevel-dark: rgba(0, 0, 0, 0.38);
 
-    /* ---- board: highlights ---- */
-    -nc-last-move: rgba(255, 213, 74, 0.38);
-    -nc-selected: rgba(0, 229, 255, 0.35);
-    -nc-selected-border: #00e5ff;
-    -nc-check: rgba(255, 30, 30, 0.55);
-    -nc-check-border: #ff3b3b;
-    -nc-hint: rgba(0, 229, 255, 0.95);
-    -nc-hint-outline: rgba(0, 40, 60, 0.9);
-    -nc-capture-hint: rgba(255, 60, 60, 0.95);
-    -nc-hover: rgba(255, 255, 255, 0.65);
+    /* Move highlights */
+    -nc-last-move: rgba(245, 184, 46, 0.42);
+    -nc-selected: rgba(0, 207, 232, 0.28);
+    -nc-selected-border: #00cfe8;
+    -nc-check: rgba(227, 38, 54, 0.55);
+    -nc-check-border: #e32636;
+    -nc-hint: rgba(0, 207, 232, 0.9);
+    -nc-hint-outline: rgba(5, 20, 30, 0.9);
+    -nc-capture-hint: rgba(227, 38, 54, 0.95);
+    -nc-hover: rgba(255, 255, 255, 0.55);
 
-    /* ---- board: gauge, coordinates, shadows ---- */
-    -nc-eval-light: #e9f1ff;
-    -nc-eval-dark: #0a1222;
-    -nc-eval-mid: #ff2a3a;
-    -nc-eval-gleam: rgba(255, 255, 255, 0.20);
-    -nc-coord: #ffd54a;
-    -nc-coord-shadow: #1a0508;
-    -nc-piece-shadow: rgba(0, 0, 0, 0.40);
+    /* Evaluation gauge */
+    -nc-eval-light: #e7edf4;
+    -nc-eval-dark: #101722;
+    -nc-eval-mid: #e32636;
+    -nc-eval-gleam: rgba(255, 255, 255, 0.18);
 
-    /* ---- pieces: heroes in red and gold, their enemies in purple ---- */
-    -nc-white-outline: #1a0a0a;
-    -nc-white-body: #d0202e;
-    -nc-white-highlight: #ffd54a;
-    -nc-white-shade: #8a0f1a;
-    -nc-black-outline: #0d0420;
-    -nc-black-body: #8a4fe0;
-    -nc-black-highlight: #d6b3ff;
-    -nc-black-shade: #4b2399;
+    /* Coordinates and shadows */
+    -nc-coord: #f5b82e;
+    -nc-coord-shadow: #08090c;
+    -nc-piece-shadow: rgba(0, 0, 0, 0.48);
+
+    /* White pieces: Iron Man red and gold */
+    -nc-white-outline: #401016;
+    -nc-white-body: #c51d2b;
+    -nc-white-highlight: #ffe08a;
+    -nc-white-shade: #78101b;
+
+    /* Black pieces: Captain America blue and silver */
+    -nc-black-outline: #081525;
+    -nc-black-body: #245b8d;
+    -nc-black-highlight: #d5e6f5;
+    -nc-black-shade: #102b49;
 }
 
-/* Extra rules after the values are plain CSS and override base.css. */
-
+/* Typography */
 .title {
     -fx-font-family: "Impact", "Arial Black", sans-serif;
     -fx-font-size: 2.3em;
@@ -108,6 +118,11 @@
     -fx-font-family: "Bahnschrift", "Segoe UI", sans-serif;
 }
 
+/* Subtle arc-reactor glow */
 .panel-frame {
-    -fx-effect: dropshadow(gaussian, rgba(0, 229, 255, 0.35), 16, 0.15, 0, 0);
+    -fx-effect: dropshadow(
+            gaussian,
+            rgba(0, 207, 232, 0.22),
+            12, 0.12, 0, 0
+    );
 }

@@ -1,18 +1,31 @@
-# ♟️ NeuroChess
+        # ♟️ NeuroChess
 
 **A chess engine and desktop chess application built from scratch in Java 25.**
 
+<<<<<<< HEAD
 NeuroChess combines a custom bitboard-based chess engine, an alpha-beta search system with configurable optimizations, and a JavaFX desktop interface with pixel-art graphics and selectable themes.
+=======
+The long-term goal is two selectable evaluators that can be compared on identical positions:
+>>>>>>> fce9ca0 (quick fix)
 
 The project has two planned engine variants:
 
+<<<<<<< HEAD
 - **NeuroChess Classic** — implemented. Uses a handcrafted evaluation function and configurable search algorithms.
 - **NeuroChess Neural** — in development. The goal is to use a CNN evaluator trained with PyTorch and integrated into Java through ONNX Runtime.
+=======
+The desktop app currently uses the handcrafted evaluator and includes two switchable themes: Dungeon and Avengers.
+
+| Avengers theme | Dungeon theme |
+|---|---|
+| ![NeuroChess Avengers theme](docs/screenshots/avengers.jpg) | ![NeuroChess Dungeon theme](docs/screenshots/dungeon.jpg) |
+>>>>>>> fce9ca0 (quick fix)
 
 ---
 
 ## Features
 
+<<<<<<< HEAD
 - **Custom chess core:** Bitboard-based board representation, move generation, attack detection and make/unmake operations.
 - **Complete chess rules:** Castling, en passant, promotions, check, checkmate, stalemate, repetition, the fifty-move rule and insufficient material.
 - **Search engine:** Negamax, alpha-beta pruning, iterative deepening, quiescence search and transposition tables.
@@ -22,6 +35,16 @@ The project has two planned engine variants:
 - **Custom interface:** Pixel-art chess pieces, animated moves, evaluation gauge and responsive JavaFX layout.
 - **Themes:** Dungeon and Avengers(Civil War)-inspired themes, switchable while playing.
 - **Automated testing:** 138 JUnit test cases.
+=======
+- **Complete chess rules** on a bitboard core: castling, en passant, promotions, check, pins, stalemate, fifty-move rule, threefold repetition and insufficient material.
+- **Move generation validated with perft**: node counts match the published reference values on the start position (to depth 6) and five standard stress-test positions, at about 17 million nodes per second.
+- **Search engine** with negamax and alpha-beta pruning, iterative deepening with time control, quiescence search, a transposition table (Zobrist hashing), MVV-LVA / killer / history move ordering, null-move pruning, late move reductions and check extensions.
+- **Correctness first:** the exact search is checked against an unpruned minimax reference, and every heuristic that can change a score is switchable, so the exactness tests stay meaningful.
+- **Playable desktop app:** human vs engine or human vs human, background engine thread, live evaluation gauge with mate display, move animation, undo, board flipping, captured-piece panel.
+- **CSS-driven themes:** a theme is one CSS file that styles both the side panel and the canvas-drawn board. Two themes ship (Dungeon, Avengers), switchable live.
+- **Responsive, crisp rendering:** the window scales from small laptops to fullscreen, the panel moves below the board on tall windows, and the pixel art is drawn in device pixels so it stays sharp on 125% and 150% displays.
+- **138 automated JUnit test cases** (including each parameterized case).
+>>>>>>> fce9ca0 (quick fix)
 
 ## Screenshots
 
@@ -158,7 +181,67 @@ The starting-position results:
 
 The test suite also covers Kiwipete and standard stress-test positions involving castling, en passant, promotions and pins.
 
+<<<<<<< HEAD
 The measured depth-six throughput was approximately 17 million nodes per second in the recorded benchmark.
+=======
+### Evaluation (`Evaluator` and `HandcraftedEvaluator`)
+
+`Evaluator` is the injection point for position scoring; `Searcher` accepts an evaluator instance and defaults to `HandcraftedEvaluator`. The current implementation adds material (pawn 100, knight 320, bishop 330, rook 500, queen 900) to piece-square tables from the "Simplified Evaluation Function" (Chess Programming Wiki). The king switches to a centralising endgame table when combined non-pawn material is 2600 or less. Scores are in centipawns from the side-to-move perspective, and tests check colour-and-rank-mirrored positions and evaluator injection. A neural evaluator is planned, not yet implemented.
+
+### Search (`Searcher`)
+
+| Technique | What it does |
+|---|---|
+| Negamax with alpha-beta | Skips branches that cannot change the result |
+| Iterative deepening and time control | Searches depth 1, 2, 3... under a time limit; the result of the last completed depth is returned; depth 1 always completes; the previous best move is searched first; `stop()` cancels from another thread |
+| Quiescence search | At the depth limit keeps searching captures and promotions (with stand-pat) so positions are judged when quiet |
+| Transposition table | Stores depth, score, bound type (exact / lower / upper) and best move per position; mate scores are adjusted by ply; deeper entries survive within a search |
+| Move ordering | Table move, promotions, captures by MVV-LVA, killer moves, then history heuristic |
+| Null-move pruning | Passes the turn at reduced depth; skipped in check, in pawn-only endings and after another null move |
+| Late move reductions | Searches late quiet moves one ply shallower and re-searches them if they look good |
+| Check extensions | One extra ply after a checking move (capped) |
+| Draw detection | Repetition, insufficient material and the fifty-move rule score 0 |
+
+`SearchConfig` switches features on and off, which is what makes the engine testable:
+
+| Configuration | Features | Changes the score? |
+|---|---|---|
+| `basic` | MVV-LVA ordering only, no table | no |
+| `exact` | + table, killers, history | no (verified against plain minimax) |
+| `strong` | + null move, late move reductions, check extensions | possibly (heuristic) |
+
+### Search benchmarks (start position)
+
+Measured early on, before quiescence search, the transposition table and the pruning heuristics were added, to isolate the effect of move ordering:
+
+| Depth | Nodes, no ordering | Nodes, MVV-LVA ordering | Reduction |
+|---|---|---|---|
+| 5 | 407,992 | 261,473 | about 36% |
+| 6 | 3,572,068 | 2,322,399 | about 35% |
+
+Current configurations (one recorded run of `Searcher.main()`):
+
+| Depth | basic nodes / ms / approx. NPS | exact nodes / ms / approx. NPS | strong nodes / ms / approx. NPS |
+|---|---:|---:|---:|
+| 4 | 25,385 / 43 / 590k | 3,304 / 2 / 1.65M | 1,032 / 3 / 344k |
+| 5 | 207,186 / 154 / 1.35M | 13,730 / 6 / 2.29M | 7,599 / 6 / 1.27M |
+| 6 | 1,471,589 / 523 / 2.81M | 62,583 / 22 / 2.85M | 15,680 / 6 / 2.61M |
+
+Timed-search results from the same benchmark session:
+
+| Configuration | Time budget | Depth | Nodes | Approx. NPS |
+|---|---:|---:|---:|---:|
+| exact | 1 s | 8 | 2,805,760 | 2.78M |
+| exact | 3 s | 9 | 8,696,832 | 2.90M |
+| strong | 1 s | 10 | 1,632,256 | 1.63M |
+| strong | 3 s | 12 | 6,774,784 | 2.26M |
+
+These are environment-dependent measurements, not performance guarantees. Fixed-depth times are rounded to milliseconds (so NPS is approximate); timed searches report the requested budget, not the exact elapsed time. This is the first recorded run for the current search configurations, not a directly comparable evaluator-only benchmark.
+
+### Engine-vs-engine match
+
+`Match` plays the `strong` configuration (A) against the `exact` configuration (B) from 12 opening positions with both colours, at a fixed time per move, with draw rules and win adjudication (a lead of 7 pawns or more for several searches in a row). The Elo difference is computed from the score; with a few dozen games the error bar is roughly plus or minus 100 Elo. No verified match result has been recorded yet, so no outcome or Elo estimate is reported here. Both configurations currently use the default handcrafted evaluator; neural-vs-classic matches remain future work.
+>>>>>>> fce9ca0 (quick fix)
 
 ---
 
@@ -293,6 +376,7 @@ New themes can be added by creating a CSS file and registering its ID in `themes
 
 ## Testing
 
+<<<<<<< HEAD
 The project currently has **138 automated JUnit test cases**.
 
 | Area | Coverage |
@@ -307,6 +391,24 @@ The project currently has **138 automated JUnit test cases**.
 | Searcher | Alpha-beta, quiescence, move ordering, pruning and timed search |
 | Transposition Table | Storage, probing, replacement and mate-score handling |
 | UI | Pixel assets and theme validation |
+=======
+| Area | Test class | What it verifies |
+|---|---|---|
+| core | `SquareTest`, `BoardTest`, `MoveTest`, `AttacksTest` | Coordinates, FEN round trips and validation, move encoding, attack tables |
+| core | `MoveGeneratorTest`, `LegalMoveTest` | Piece moves, promotions, en passant, castling rules, pins, check, checkmate, stalemate |
+| core | `MakeUnmakeTest` | Move effects, and a make/unmake round trip over every move in five tricky positions |
+| core | `PerftTest` | Node counts at several depths for six positions against published values |
+| core | `ZobristTest` | The incremental hash equals a hash computed from scratch after every move and reply, including castling, en passant and promotion; transpositions hash equal |
+| core | `DrawRulesTest`, `NullMoveTest` | Repetition counting and reset, dead positions, null-move undo and hash consistency |
+| engine | `EvaluatorTest`, `EvaluatorInjectionTest` | Balanced start, side-to-move sign, piece-square effect, colour-mirror symmetry, evaluator injection |
+| engine | `SearcherTest` | Mate in one, free material, no poisoned pawn, checkmate and stalemate results, alpha-beta equals unpruned minimax, quiescence equals an unpruned reference, ordering and table save nodes without changing scores, timed search and `stop()`, the strong configuration, taking a draw by repetition when losing |
+| engine | `TranspositionTableTest` | Store, probe, replacement policy, mate-score adjustment |
+| ui | `PixelAssetsTest`, `ThemeTest` | Sprite and font data are well formed; every theme loads and validates; a theme only needs to override what it changes |
+
+The most recent IntelliJ JUnit regression run executed 138 tests: 138 passed, 0 failed, 0 skipped. The full Maven test lifecycle has not been verified.
+
+## Design decisions
+>>>>>>> fce9ca0 (quick fix)
 
 ---
 
@@ -323,6 +425,7 @@ The project currently has **138 automated JUnit test cases**.
 
 ## Roadmap
 
+<<<<<<< HEAD
 ### Completed
 
 - [x] Bitboard chess core and legal move generation
@@ -366,6 +469,19 @@ The project separates:
 - The current Classic engine from the planned Neural evaluator.
 
 This architecture makes it possible to experiment with different evaluation functions and search strategies without rewriting the entire engine.
+=======
+- [x] Bitboard chess core, FEN, make/unmake, legal moves, perft validation
+- [x] Classic engine: alpha-beta, iterative deepening, quiescence, transposition table, ordering heuristics, null move, reductions, extensions
+- [x] Playable JavaFX app with evaluation gauge, animation, undo, flipping
+- [x] CSS-driven theme system (Dungeon, Avengers) and a responsive layout
+- [x] `Evaluator` interface and evaluator injection into `Searcher`
+- [x] Engine-vs-engine harness for comparing search configurations with the handcrafted evaluator
+- [ ] Python training pipeline and CNN evaluator (PyTorch, Kaggle GPU)
+- [ ] ONNX export and Java integration for NeuroChess Neural mode
+- [ ] Standard algebraic notation, game clocks, PGN import/export
+- [ ] UCI protocol support
+- [ ] More themes
+>>>>>>> fce9ca0 (quick fix)
 
 ## Credits
 
