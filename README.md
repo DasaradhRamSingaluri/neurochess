@@ -58,7 +58,7 @@ Command-line tools (run each `main` from IntelliJ):
 | Undo | Undo button or `Ctrl+Z` (against the engine it steps back to your turn) |
 | New game | New game button or `Ctrl+N` |
 | Flip board | Flip button or `Ctrl+F` (the board also flips automatically when you play Black) |
-| Import a game | Import PGN beside the Chronicle move list |
+| Import or export a game | Import PGN, Export PGN, and Save as Text buttons beside the Chronicle move list |
 | Fullscreen | `F11` (`Esc` to leave). The window also minimizes, maximizes and resizes freely |
 | Mode, side, think time, theme | Dropdowns in the side panel (the theme choice is remembered) |
 
@@ -260,7 +260,9 @@ The most recent IntelliJ JUnit regression run executed 138 tests: 138 passed, 0 
 - [ ] Python training pipeline and CNN evaluator (PyTorch, Kaggle GPU)
 - [ ] ONNX export and Java integration for NeuroChess Neural mode
 - [x] PGN import into the board and move list
-- [ ] Standard algebraic notation, game clocks, PGN export
+- [x] PGN export from the move list in standard algebraic notation
+- [x] Plain-text game export from the Chronicle move list
+- [ ] Standard algebraic notation in the live move list, game clocks
 - [ ] UCI protocol support
 - [ ] More themes
 

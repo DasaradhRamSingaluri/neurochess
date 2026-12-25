@@ -33,6 +33,9 @@ class PgnImporterTest {
 
         assertEquals("4k3/P7/8/8/8/8/8/4K3 w - - 0 42", game.startingFen());
         assertEquals(List.of("a7a8q"), game.moves().stream().map(Move::toUci).toList());
+        String exported = PgnExporter.export(game.startingFen(), game.moves(), "*");
+        assertEquals(game.moves(), PgnImporter.parse(exported).moves());
+        org.junit.jupiter.api.Assertions.assertTrue(exported.contains("42. a8=Q+ *"));
     }
 
     @Test
@@ -49,6 +52,15 @@ class PgnImporterTest {
 
                 1. Nd2 *
                 """));
+    }
+
+    @Test
+    void exportsStandardSanThatCanBeImportedAgain() {
+        PgnImporter.Game game = PgnImporter.parse("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *");
+        String exported = PgnExporter.export(game.startingFen(), game.moves(), "*");
+
+        assertEquals(game.moves(), PgnImporter.parse(exported).moves());
+        org.junit.jupiter.api.Assertions.assertTrue(exported.contains("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *"));
     }
 
     @Test

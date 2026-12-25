@@ -4,12 +4,16 @@ import com.neurochess.core.Board;
 import com.neurochess.core.Move;
 import com.neurochess.core.MoveGenerator;
 import com.neurochess.core.PieceType;
+import com.neurochess.core.PgnExporter;
 import com.neurochess.core.PgnImporter;
 import com.neurochess.core.Side;
 import com.neurochess.core.Square;
+import com.neurochess.engine.Evaluator;
+import com.neurochess.engine.HandcraftedEvaluator;
 import com.neurochess.engine.SearchConfig;
 import com.neurochess.engine.SearchResult;
 import com.neurochess.engine.Searcher;
+import com.neurochess.ml.NeuroEvaluatorAdapter;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
@@ -20,7 +24,6 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ChoiceDialog;
 import javafx.scene.control.ComboBox;
-import javafx.scene.control.FileChooser;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.input.KeyCode;
@@ -45,9 +48,12 @@ import javafx.geometry.Pos;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.Region;
+import javafx.stage.FileChooser;
 import javafx.stage.Screen;
 
 public class NeuroChessApp extends Application {
+
+    private static final String EVAL = System.getProperty("eval", "hand");
 
     private static final String MODE_HUMAN = "Human vs Human";
     private static final String MODE_ENGINE = "Human vs Classic engine";
@@ -70,7 +76,8 @@ public class NeuroChessApp extends Application {
     private boolean manualFlip;
 
     // ---------- engine ----------
-    private final Searcher engine = new Searcher(SearchConfig.strong(22));
+    private final Evaluator evaluator = makeEvaluator();
+    private final Searcher engine = new Searcher(SearchConfig.strong(22), evaluator);
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "neurochess-engine");
         t.setDaemon(true);
@@ -78,6 +85,17 @@ public class NeuroChessApp extends Application {
     });
     private boolean thinking;
     private int searchId;     // bumped whenever a running search becomes irrelevant
+
+    private static Evaluator makeEvaluator() {
+        if ("neuro".equalsIgnoreCase(EVAL)) {
+            try {
+                return new NeuroEvaluatorAdapter();
+            } catch (Exception e) {
+                throw new IllegalStateException("Failed to load neural evaluator", e);
+            }
+        }
+        return new HandcraftedEvaluator();
+    }
 
     // ---------- themes ----------
     private final Preferences prefs = Preferences.userNodeForPackage(NeuroChessApp.class);
@@ -176,7 +194,11 @@ public class NeuroChessApp extends Application {
 
         Button importPgn = new Button("Import PGN");
         importPgn.setOnAction(e -> importPgn());
-        HBox chronicleHeader = new HBox(8, section("Chronicle"), importPgn);
+        Button exportPgn = new Button("Export PGN");
+        exportPgn.setOnAction(e -> exportPgn());
+        Button exportText = new Button("Save as Text");
+        exportText.setOnAction(e -> exportText());
+        HBox chronicleHeader = new HBox(8, section("Chronicle"), importPgn, exportPgn, exportText);
         chronicleHeader.setAlignment(Pos.CENTER_LEFT);
 
         VBox content = new VBox(8,
@@ -240,6 +262,9 @@ public class NeuroChessApp extends Application {
     public void stop() {
         engine.stop();
         executor.shutdownNow();
+        if (evaluator instanceof AutoCloseable c) {
+            try { c.close(); } catch (Exception ignored) {}
+        }
     }
 
     private Label section(String text) {
@@ -386,14 +411,75 @@ public class NeuroChessApp extends Application {
             engineInfo.setText("");
             refresh();
         } catch (IOException | RuntimeException ex) {
-            Alert alert = new Alert(Alert.AlertType.ERROR);
-            alert.initOwner(stage);
-            alert.setTitle("Import failed");
-            alert.setHeaderText("Could not import PGN");
-            alert.setContentText(ex.getMessage());
-            alert.getDialogPane().getStylesheets().setAll(stylesheets);
-            alert.showAndWait();
+            showFileError("Import failed", "PGN", ex);
         }
+    }
+
+    private void exportPgn() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Export PGN game");
+        chooser.setInitialFileName("neurochess-game.pgn");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("PGN files", "*.pgn", "*.PGN"));
+        File file = chooser.showSaveDialog(stage);
+        if (file == null) return;
+        if (!file.getName().toLowerCase(Locale.ROOT).endsWith(".pgn")) {
+            file = new File(file.getParentFile(), file.getName() + ".pgn");
+        }
+
+        try {
+            Files.writeString(file.toPath(), PgnExporter.export(gameStartFen, moveHistory, gameResult()));
+        } catch (IOException | RuntimeException ex) {
+            showFileError("Export failed", "PGN", ex);
+        }
+    }
+
+    private void exportText() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Save game as text");
+        chooser.setInitialFileName("neurochess-game.txt");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Text files", "*.txt", "*.TXT"));
+        File file = chooser.showSaveDialog(stage);
+        if (file == null) return;
+        if (!file.getName().toLowerCase(Locale.ROOT).endsWith(".txt")) {
+            file = new File(file.getParentFile(), file.getName() + ".txt");
+        }
+
+        StringBuilder text = new StringBuilder("NeuroChess Game\n");
+        if (!Board.START_FEN.equals(gameStartFen)) {
+            text.append("Starting position (FEN): ").append(gameStartFen).append('\n');
+        }
+        text.append("\nMoves:\n");
+        for (String row : moveRows) text.append(row).append('\n');
+        text.append("Result: ").append(gameResult()).append('\n');
+
+        try {
+            Files.writeString(file.toPath(), text);
+        } catch (IOException | RuntimeException ex) {
+            showFileError("Export failed", "text", ex);
+        }
+    }
+
+    private String gameResult() {
+        if (legalCount == 0) {
+            if (board.isInCheck(board.sideToMove())) {
+                return board.sideToMove() == Side.WHITE ? "0-1" : "1-0";
+            }
+            return "1/2-1/2";
+        }
+        if (board.halfmoveClock() >= 100 || board.isInsufficientMaterial() || board.repetitionCount() >= 2) {
+            return "1/2-1/2";
+        }
+        return "*";
+    }
+
+    private void showFileError(String title, String format, Exception ex) {
+        Alert alert = new Alert(Alert.AlertType.ERROR);
+        alert.initOwner(stage);
+        alert.setTitle(title);
+        alert.setHeaderText("Could not " + title.toLowerCase(Locale.ROOT).replace(" failed", "") + " " + format);
+        alert.setContentText(ex.getMessage());
+        alert.getDialogPane().getStylesheets().setAll(stylesheets);
+        alert.showAndWait();
     }
 
     private void cancelSearch() {
