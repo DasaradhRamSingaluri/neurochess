@@ -43,8 +43,14 @@ public final class Match {
     }
 
     public static Result play(SearchConfig a, SearchConfig b, int rounds, long millisPerMove) {
-        Searcher engineA = new Searcher(a);
-        Searcher engineB = new Searcher(b);
+        return play(a, new HandcraftedEvaluator(), b, new HandcraftedEvaluator(), rounds, millisPerMove);
+    }
+
+    public static Result play(SearchConfig a, Evaluator evalA,
+                              SearchConfig b, Evaluator evalB,
+                              int rounds, long millisPerMove) {
+        Searcher engineA = new Searcher(a, evalA);
+        Searcher engineB = new Searcher(b, evalB);
         int winsA = 0;
         int draws = 0;
         int winsB = 0;

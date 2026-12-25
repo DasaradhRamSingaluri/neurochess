@@ -4,10 +4,10 @@
 
 NeuroChess combines a custom bitboard-based chess engine, an alpha-beta search system with configurable optimizations, and a JavaFX desktop interface with pixel-art graphics and selectable themes.
 
-The project has two engine variants:
+The engine supports two interchangeable evaluators:
 
-- **NeuroChess Classic** — implemented. Uses a handcrafted evaluation function and configurable search algorithms.
-- **NeuroChess Neural** — in development. A CNN evaluator has been trained with PyTorch on 40 million Stockfish-evaluated positions and exported to ONNX. Integration into the Java engine through ONNX Runtime is in progress.
+- **Handcrafted evaluator** — a classical evaluation function used by default.
+- **Neural evaluator** — a trained CNN loaded from ONNX and run through ONNX Runtime. It implements the same evaluator interface and can be selected in the desktop app or used in engine matches.
 
 ---
 
@@ -18,11 +18,12 @@ The project has two engine variants:
 - **Search engine:** Negamax, alpha-beta pruning, iterative deepening, quiescence search and transposition tables.
 - **Configurable search:** Basic, Exact and Strong configurations with independently switchable search optimizations.
 - **Move ordering:** MVV-LVA, transposition-table moves, killer moves and history heuristics.
-- **Neural evaluator (in progress):** A residual CNN trained from scratch on 40M Stockfish-labelled positions, exported to ONNX.
-- **Desktop application:** Human vs Engine and Human vs Human gameplay.
+- **Neural evaluator:** A residual CNN trained from scratch on 40M Stockfish-labelled positions, exported to ONNX, and integrated with the search engine.
+- **Desktop application:** Human vs Human, Human vs Classic engine, and Human vs Neural engine modes.
 - **Custom interface:** Pixel-art chess pieces, animated moves, evaluation gauge and responsive JavaFX layout.
 - **Themes:** Dungeon and Avengers(Civil War)-inspired themes, switchable while playing.
-- **Automated testing:** 138 JUnit test cases.
+- **Game records:** Import PGN and export PGN or a text move list.
+- **Automated testing:** JUnit 5 tests for core rules, search, evaluators, themes and assets.
 
 ## Screenshots
 
@@ -42,7 +43,7 @@ The project has two engine variants:
 | Chess representation | Bitboards |
 | Search | Negamax + Alpha-Beta |
 | Neural training | Python + PyTorch (Kaggle GPU) |
-| Model deployment | ONNX + ONNX Runtime (integration in progress) |
+| Model deployment | ONNX + ONNX Runtime 1.20.0 |
 
 ---
 
@@ -51,8 +52,7 @@ The project has two engine variants:
 ### Requirements
 
 - JDK 25
-- IntelliJ IDEA (recommended)
-- Maven
+- Maven 3.x, or IntelliJ IDEA with Maven support
 
 ### Run the application
 
@@ -62,19 +62,26 @@ The project has two engine variants:
    git clone https://github.com/DasaradhRamSingaluri/neurochess.git
    ```
 
-2. Open the project in IntelliJ IDEA.
-3. Configure JDK 25 and allow Maven to finish importing.
-4. Run:
+2. Open the project in IntelliJ IDEA, configure JDK 25, and allow Maven to finish importing.
+3. Run the application with Maven:
 
-   ```text
-   com.neurochess.ui.Launcher
+   ```shell
+   mvn clean javafx:run
    ```
 
-   Use `Launcher`, rather than running `NeuroChessApp` directly, to avoid JavaFX runtime configuration issues.
+   Alternatively, run `com.neurochess.ui.Launcher` from IntelliJ. Use `Launcher`, rather than running `NeuroChessApp` directly, to start JavaFX correctly.
+
+The app opens in **Human vs Classic engine** mode with the handcrafted evaluator by default. The mode dropdown includes **Human vs Neural engine**, which selects the neural evaluator without requiring a VM option. To preserve compatibility with evaluator selection through the JVM property, set `-Deval=neuro` in the `Launcher` run configuration; this makes the default engine use neural evaluation as well. With no property or `-Deval=hand`, the default evaluator is handcrafted.
 
 ### Run tests
 
-Open `src/test/java` in IntelliJ IDEA, right-click and select **Run All Tests**.
+Run the test suite with Maven:
+
+```shell
+mvn test
+```
+
+Alternatively, open `src/test/java` in IntelliJ IDEA and select **Run All Tests**.
 
 ---
 
@@ -90,7 +97,9 @@ neurochess/
 │   │   │   │   ├── Move
 │   │   │   │   ├── MoveGenerator
 │   │   │   │   ├── Attacks
-│   │   │   │   └── Perft
+│   │   │   │   ├── Perft
+│   │   │   │   ├── PgnImporter
+│   │   │   │   └── PgnExporter
 │   │   │   │
 │   │   │   ├── engine/
 │   │   │   │   ├── Evaluator
@@ -98,10 +107,12 @@ neurochess/
 │   │   │   │   ├── SearchConfig
 │   │   │   │   ├── SearchResult
 │   │   │   │   ├── TranspositionTable
-│   │   │   │   └── Match
+│   │   │   │   ├── Match
+│   │   │   │   └── MatchNeuralVsClassical
 │   │   │   │
-│   │   │   ├── ml/                      (in progress)
+│   │   │   ├── ml/
 │   │   │   │   ├── NeuroEvaluator
+│   │   │   │   ├── NeuroEvaluatorAdapter
 │   │   │   │   └── NeuroEvaluatorParityCheck
 │   │   │   │
 │   │   │   └── ui/
@@ -172,7 +183,7 @@ The measured depth-six throughput was approximately 17 million nodes per second 
 
 ### Classic (handcrafted)
 
-NeuroChess Classic uses a handcrafted evaluation function.
+The handcrafted evaluator is the default evaluation function. It is also used by the **Human vs Classic engine** mode unless the JVM property `-Deval=neuro` is set.
 
 It includes:
 
@@ -189,9 +200,9 @@ The evaluation score is expressed from the perspective of the side to move.
 
 The `Evaluator` interface allows alternative evaluation implementations without rewriting the search engine.
 
-### Neural (CNN, in progress)
+### Neural (CNN)
 
-See [Neural Evaluator](#neural-evaluator) below.
+The trained CNN is loaded from the classpath resource `neurochess.onnx` through ONNX Runtime. `NeuroEvaluatorAdapter` implements the engine's `Evaluator` interface, so the existing searcher can use either evaluator. See [Neural Evaluator](#neural-evaluator) below for the model and encoding details.
 
 ---
 
@@ -266,7 +277,7 @@ These are benchmark observations from the starting position, not a general playi
 
 ## Neural Evaluator
 
-The neural evaluator is a convolutional network that predicts the evaluation of a position directly from the board. It is trained to imitate deep Stockfish evaluations and replaces the handcrafted evaluation inside the same search.
+The neural evaluator is a convolutional network that predicts the evaluation of a position directly from the board. It is trained to imitate deep Stockfish evaluations and can replace the handcrafted evaluator inside the same search. The exported `neurochess.onnx` model is bundled in `src/main/resources`; Java inference uses ONNX Runtime. Scores are converted to centipawns from the side-to-move perspective, matching the engine's `Evaluator` contract.
 
 ### Dataset
 
@@ -294,7 +305,7 @@ Each position is encoded as 16 planes of 8×8, always from the point of view of 
 | 12–13 | Side to move: king-side and queen-side castling rights |
 | 14–15 | Opponent: king-side and queen-side castling rights |
 
-When Black is to move, the board is flipped vertically and the colours are swapped, so the network always sees the position as if White were to move. The Java and Python encoders must produce identical planes; this is verified with fixed parity positions (see [Integration status](#integration-status)).
+When Black is to move, the board is flipped vertically and the colours are swapped, so the network always sees the position as if White were to move. `NeuroEvaluatorParityCheck` prints Java model outputs for sample positions to support encoder/model parity checks.
 
 ### Model
 
@@ -320,20 +331,24 @@ Measured on the held-out test split (400,439 positions):
 **Caveats:**
 
 - The split is made by position hash, and the source database has no game identifiers. Near-identical positions from the same game can appear in both the training and test sets, so the test figures are probably slightly optimistic.
-- Correlation with Stockfish measures how well the network imitates the evaluation of positions like those in the training data. It is not a measurement of playing strength. Engine strength is evaluated separately by playing matches (see the roadmap).
+- Correlation with Stockfish measures how well the network imitates the evaluation of positions like those in the training data. It is not a measurement of playing strength; a match runner is available, but its short smoke run is not a reliable rating.
 - Positions that look nothing like the training data, such as bare-king endgames, give unreliable scores. Mate scores and such endings are left to the search.
 
 ### Integration status
 
 - [x] Dataset built and labelled
 - [x] Model trained and exported to ONNX (`neurochess.onnx`)
-- [x] Fixed parity positions generated in Python for checking the Java encoder
-- [ ] Java encoder verified against the parity positions
-- [ ] Inference speed measured inside the search
-- [ ] `NeuroEvaluator` connected to the `Evaluator` interface
-- [ ] Classic and Neural evaluators compared in engine-vs-engine matches
+- [x] ONNX Runtime inference integrated through `NeuroEvaluatorAdapter` and the `Evaluator` interface
+- [x] Evaluator injection supported by `Searcher`
+- [x] Neural engine mode available in the desktop app
+- [x] Neural-vs-classical match runner available
+- [ ] Run broader, repeatable playing-strength and inference-performance benchmarks
 
-A CNN is much more expensive per position than a handcrafted evaluation, so how it is used inside the search (for example evaluating only at leaf nodes, or batching positions) will depend on the measured inference speed.
+The model also supports batched raw inference, but the current search evaluates positions one at a time. Search strength and inference speed depend on the model, position, hardware and time control; the recorded short match is a smoke test, not a statistically meaningful strength rating.
+
+### Run a neural-vs-classical match
+
+Run `com.neurochess.engine.MatchNeuralVsClassical` from IntelliJ. It uses `SearchConfig.strong(20)`, gives each engine 500 ms per move, and plays 24 games across 12 opening positions with colours swapped. The neural adapter is closed automatically when the match finishes.
 
 ---
 
@@ -343,13 +358,14 @@ The application uses JavaFX with a custom Canvas-based chessboard.
 
 ### Features
 
-- Human vs Engine and Human vs Human modes.
+- Human vs Human, Human vs Classic engine and Human vs Neural engine modes.
 - Background engine searching.
 - Evaluation gauge with centipawn and mate-score display.
 - Move animation and legal-move highlighting.
 - Undo and board flipping.
 - Responsive window layout.
 - Pixel-art chess pieces.
+- PGN import, PGN export and plain-text game export.
 
 ### Controls
 
@@ -378,17 +394,17 @@ New themes can be added by creating a CSS file and registering its ID in `themes
 
 ## Testing
 
-The project currently has **138 automated JUnit test cases**.
+The project has JUnit 5 tests covering the following areas:
 
 | Area | Coverage |
 |---|---|
-| Core | Board representation, squares, moves and attack detection |
+| Core | Board representation, squares, moves, attack detection and PGN import |
 | Move generation | Legal moves, castling, en passant, promotions, pins and checks |
 | Make/Unmake | Board restoration and move-state consistency |
 | Perft | Standard reference-position node counts |
 | Zobrist | Incremental hashing and transposition consistency |
 | Draw rules | Repetition, insufficient material and fifty-move rule |
-| Evaluator | Material scoring, side-to-move perspective and symmetry |
+| Evaluator | Material scoring, side-to-move perspective, symmetry and evaluator injection |
 | Searcher | Alpha-beta, quiescence, move ordering, pruning and timed search |
 | Transposition Table | Storage, probing, replacement and mate-score handling |
 | UI | Pixel assets and theme validation |
@@ -399,12 +415,12 @@ The project currently has **138 automated JUnit test cases**.
 
 - Quiescence search currently searches captures and promotions, but does not search checking moves.
 - The handcrafted evaluation is relatively basic: it does not yet include detailed mobility, pawn-structure or king-safety evaluation.
-- The neural evaluator is not yet connected to the search, and its playing strength has not been measured.
-- The neural evaluator was trained on quiet middlegame-style positions and is unreliable on positions far outside that data.
+- Neural evaluation is integrated, but its playing strength has not been established with a broad, repeatable match suite.
+- The neural evaluator was trained on quiet middlegame-style positions; scores may be unreliable on positions far outside that training distribution.
 - There is no opening book.
 - Search is currently single-threaded.
-- Moves are displayed in coordinate notation rather than standard algebraic notation.
-- UI behaviour has been manually tested; automated UI testing is not yet implemented.
+- The on-screen move list uses coordinate notation; PGN export uses standard algebraic notation.
+- UI gameplay is manually tested; automated end-to-end UI interaction tests are not implemented.
 
 ---
 
@@ -423,20 +439,20 @@ The project currently has **138 automated JUnit test cases**.
 - [x] JavaFX desktop application
 - [x] Responsive pixel-art interface and themes
 - [x] Evaluator interface and engine-vs-engine framework
+- [x] ONNX Runtime neural evaluator integration
+- [x] Selectable neural engine mode in the desktop app
+- [x] PGN import and PGN/text export
 - [x] Generate a large chess-position dataset (40M Stockfish-evaluated positions)
 - [x] Train a CNN evaluator from scratch using PyTorch
 - [x] Export the trained model to ONNX
 
 ### In Progress / Planned
 
-- [ ] Integrate ONNX Runtime into the Java engine
-- [ ] Verify the Java encoder against the Python reference positions
-- [ ] Add selectable Classic and Neural engine modes
-- [ ] Compare both evaluators using identical positions and time controls
 - [ ] Add the training and dataset scripts to the repository
+- [ ] Run broader, repeatable evaluator-strength and inference-performance comparisons
 - [ ] Improve evaluation with additional chess features
-- [ ] Add standard algebraic notation
-- [ ] Add game clocks and PGN import/export
+- [ ] Show standard algebraic notation in the on-screen move list
+- [ ] Add game clocks
 - [ ] Implement UCI protocol support
 
 ---

@@ -57,6 +57,7 @@ public class NeuroChessApp extends Application {
 
     private static final String MODE_HUMAN = "Human vs Human";
     private static final String MODE_ENGINE = "Human vs Classic engine";
+    private static final String MODE_NEURAL = "Human vs Neural engine";
     private static final String[] TIME_LABELS = {"0.5 s", "1 s", "3 s", "5 s"};
     private static final long[] TIME_MS = {500, 1000, 3000, 5000};
 
@@ -76,8 +77,11 @@ public class NeuroChessApp extends Application {
     private boolean manualFlip;
 
     // ---------- engine ----------
+    private final SearchConfig searchConfig = SearchConfig.strong(22);
     private final Evaluator evaluator = makeEvaluator();
-    private final Searcher engine = new Searcher(SearchConfig.strong(22), evaluator);
+    private final Searcher engine = new Searcher(searchConfig, evaluator);
+    private NeuroEvaluatorAdapter neuralEvaluator = evaluator instanceof NeuroEvaluatorAdapter neuro ? neuro : null;
+    private volatile Searcher neuralEngine;
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "neurochess-engine");
         t.setDaemon(true);
@@ -139,7 +143,7 @@ public class NeuroChessApp extends Application {
         engineInfo.setWrapText(true);
         material.getStyleClass().add("info");
 
-        modeBox.getItems().addAll(MODE_HUMAN, MODE_ENGINE);
+        modeBox.getItems().addAll(MODE_HUMAN, MODE_ENGINE, MODE_NEURAL);
         modeBox.setValue(MODE_ENGINE);
         sideBox.getItems().addAll("Play as White", "Play as Black");
         sideBox.setValue("Play as White");
@@ -149,8 +153,8 @@ public class NeuroChessApp extends Application {
             box.setMaxWidth(Double.MAX_VALUE);
             box.setMinWidth(0);
         }
-        sideBox.disableProperty().bind(modeBox.valueProperty().isNotEqualTo(MODE_ENGINE));
-        timeBox.disableProperty().bind(modeBox.valueProperty().isNotEqualTo(MODE_ENGINE));
+        sideBox.disableProperty().bind(modeBox.valueProperty().isEqualTo(MODE_HUMAN));
+        timeBox.disableProperty().bind(modeBox.valueProperty().isEqualTo(MODE_HUMAN));
         modeBox.setOnAction(e -> newGame());      // handlers are attached after the initial values
         sideBox.setOnAction(e -> newGame());
 
@@ -261,9 +265,14 @@ public class NeuroChessApp extends Application {
     @Override
     public void stop() {
         engine.stop();
+        Searcher neural = neuralEngine;
+        if (neural != null && neural != engine) neural.stop();
         executor.shutdownNow();
         if (evaluator instanceof AutoCloseable c) {
             try { c.close(); } catch (Exception ignored) {}
+        }
+        if (neuralEvaluator != null && neuralEvaluator != evaluator) {
+            try { neuralEvaluator.close(); } catch (Exception ignored) {}
         }
     }
 
@@ -300,7 +309,20 @@ public class NeuroChessApp extends Application {
     // ---------- mode helpers ----------
 
     private boolean vsEngine() {
-        return MODE_ENGINE.equals(modeBox.getValue());
+        return MODE_ENGINE.equals(modeBox.getValue()) || MODE_NEURAL.equals(modeBox.getValue());
+    }
+
+    private Searcher selectedEngine() {
+        if (!MODE_NEURAL.equals(modeBox.getValue()) || evaluator instanceof NeuroEvaluatorAdapter) return engine;
+        if (neuralEngine == null) {
+            try {
+                neuralEvaluator = new NeuroEvaluatorAdapter();
+                neuralEngine = new Searcher(searchConfig, neuralEvaluator);
+            } catch (Exception e) {
+                throw new IllegalStateException("Failed to load neural evaluator", e);
+            }
+        }
+        return neuralEngine;
     }
 
     private Side humanSide() {
@@ -379,7 +401,11 @@ public class NeuroChessApp extends Application {
         moveHistory.clear();
         selected = Square.NONE;
         manualFlip = false;
-        executor.submit(engine::newGame);     // runs after any cancelled search ends
+        executor.submit(() -> {
+            engine.newGame();
+            Searcher neural = neuralEngine;
+            if (neural != null && neural != engine) neural.newGame();
+        });                                  // runs after any cancelled search ends
         setEval(0, 0.5, "0.00");
         engineInfo.setText("");
         refresh();
@@ -406,7 +432,11 @@ public class NeuroChessApp extends Application {
             moveHistory.addAll(game.moves());
             selected = Square.NONE;
             manualFlip = false;
-            executor.submit(engine::newGame);
+            executor.submit(() -> {
+                engine.newGame();
+                Searcher neural = neuralEngine;
+                if (neural != null && neural != engine) neural.newGame();
+            });
             setEval(0, 0.5, "0.00");
             engineInfo.setText("");
             refresh();
@@ -486,6 +516,8 @@ public class NeuroChessApp extends Application {
         searchId++;
         thinking = false;
         engine.stop();
+        Searcher neural = neuralEngine;
+        if (neural != null && neural != engine) neural.stop();
     }
 
     private boolean isGameOver() {
@@ -519,6 +551,7 @@ public class NeuroChessApp extends Application {
 
         final int id = ++searchId;
         thinking = engineMove;                        // only an engine move blocks the board
+        final Searcher searcher = selectedEngine();
 
         // The search gets its own board (the game replayed from the start), so the UI board is never touched.
         Board searchBoard = Board.fromFen(gameStartFen);
@@ -530,7 +563,7 @@ public class NeuroChessApp extends Application {
 
         if (engineMove) status.setText("The engine ponders...");
         executor.submit(() -> {
-            SearchResult result = engine.searchTimed(searchBoard, 30, millis);
+            SearchResult result = searcher.searchTimed(searchBoard, 30, millis);
             Platform.runLater(() -> onSearchFinished(id, result, mover, engineMove));
         });
     }
