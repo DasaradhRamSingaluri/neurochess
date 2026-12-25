@@ -47,9 +47,10 @@ public final class Searcher {
 
     private long nodes;
     private long deadline = Long.MAX_VALUE;
-    private boolean checkTime;                     // false for depth 1 so it always completes
+    private boolean checkTime;                     // legacy timed search lets depth 1 complete
     private boolean stopped;                       // only touched by the searching thread
     private volatile boolean stopRequested;        // set from another thread via stop()
+    private boolean strictDeadline;
 
     public Searcher() {
         this(SearchConfig.exact(DEFAULT_TT_BITS));
@@ -125,24 +126,44 @@ public final class Searcher {
      * so a legal move is always returned when one exists.
      */
     public SearchResult searchTimed(Board board, int maxDepth, long timeLimitMillis) {
+        return searchTimed(board, maxDepth, timeLimitMillis, Long.MAX_VALUE, false);
+    }
+
+    /**
+     * Timed search bounded by both a relative time budget and an absolute monotonic deadline.
+     * Unlike the legacy overload, this may interrupt depth 1 and then returns a legal fallback move.
+     */
+    public SearchResult searchTimed(Board board, int maxDepth, long timeLimitMillis, long hardDeadlineNanos) {
+        return searchTimed(board, maxDepth, timeLimitMillis, hardDeadlineNanos, true);
+    }
+
+    private SearchResult searchTimed(Board board, int maxDepth, long timeLimitMillis,
+                                     long hardDeadlineNanos, boolean enforceHardDeadline) {
         checkDepth(maxDepth);
         nodes = 0;
         stopped = false;
         stopRequested = false;
-        deadline = System.nanoTime() + timeLimitMillis * 1_000_000L;
+        long startedAt = System.nanoTime();
+        deadline = Math.min(startedAt + Math.max(0, timeLimitMillis) * 1_000_000L, hardDeadlineNanos);
+        strictDeadline = enforceHardDeadline;
         if (tt != null) tt.newSearch();
         clearKillers();
 
         SearchResult best = null;
         int priorityMove = NO_MOVE;
         for (int depth = 1; depth <= maxDepth; depth++) {
-            checkTime = depth > 1;
+            checkTime = enforceHardDeadline || depth > 1;
             SearchResult result = searchRoot(board, depth, priorityMove);
             if (stopped) break;                         // discard the unfinished iteration
             best = result;
             priorityMove = result.bestMove();
             if (result.bestMove() == NO_MOVE) break;    // checkmate or stalemate
             if (Math.abs(result.score()) >= MATE - MAX_PLY) break;   // forced mate found
+        }
+        if (best == null) {
+            int legalCount = MoveGenerator.generateLegal(board, moveBuffers[0]);
+            int fallbackMove = legalCount == 0 ? NO_MOVE : moveBuffers[0][0];
+            best = new SearchResult(fallbackMove, 0, nodes, 0);
         }
         return new SearchResult(best.bestMove(), best.score(), nodes, best.depth());
     }
@@ -349,7 +370,7 @@ public final class Searcher {
     }
 
     private boolean timeIsUp() {
-        return checkTime && (nodes & 1023) == 0
+        return checkTime && (strictDeadline || (nodes & 1023) == 0)
                 && (stopRequested || System.nanoTime() >= deadline);
     }
 

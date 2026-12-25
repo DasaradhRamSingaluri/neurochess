@@ -272,6 +272,17 @@ public final class Board {
         return false;
     }
 
+    /** Returns whether the side has pawns, major pieces, or at least two minor pieces to mate. */
+    public boolean hasMatingMaterial(Side side) {
+        if (pieces(side, PieceType.PAWN) != 0
+                || pieces(side, PieceType.ROOK) != 0
+                || pieces(side, PieceType.QUEEN) != 0) {
+            return true;
+        }
+        int minors = Long.bitCount(pieces(side, PieceType.KNIGHT) | pieces(side, PieceType.BISHOP));
+        return minors >= 2;
+    }
+
     /** True if any piece of side `by` attacks square `sq` on the current board. */
     public boolean isSquareAttacked(int sq, Side by) {
         long occ = occupancy();

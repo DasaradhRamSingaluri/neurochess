@@ -74,6 +74,18 @@
     -fx-text-fill: -nc-accent;
 }
 
+.clock {
+    -fx-background-color: -nc-field-bg;
+    -fx-padding: 6 8 6 8;
+    -fx-font-size: 1.15em;
+}
+
+.clock-active {
+    -fx-border-color: -nc-accent;
+    -fx-border-width: 0 0 2 0;
+    -fx-font-weight: bold;
+}
+
 .button {
     -fx-background-color: -nc-button-bg;
     -fx-text-fill: -nc-button-text;

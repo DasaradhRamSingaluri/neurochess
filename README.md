@@ -20,6 +20,7 @@ The engine supports two interchangeable evaluators:
 - **Move ordering:** MVV-LVA, transposition-table moves, killer moves and history heuristics.
 - **Neural evaluator:** A residual CNN trained from scratch on 40M Stockfish-labelled positions, exported to ONNX, and integrated with the search engine.
 - **Desktop application:** Human vs Human, Human vs Classic engine, and Human vs Neural engine modes.
+- **Game clocks:** 5+3, 3+0 and 10+0 time controls, with Fischer increments and timeout adjudication.
 - **Custom interface:** Pixel-art chess pieces, animated moves, evaluation gauge and responsive JavaFX layout.
 - **Themes:** Dungeon and Avengers(Civil War)-inspired themes, switchable while playing.
 - **Game records:** Import PGN and export PGN or a text move list.
@@ -94,6 +95,7 @@ neurochess/
 │   │   ├── java/com/neurochess/
 │   │   │   ├── core/
 │   │   │   │   ├── Board
+│   │   │   │   ├── GameClock
 │   │   │   │   ├── Move
 │   │   │   │   ├── MoveGenerator
 │   │   │   │   ├── Attacks
@@ -359,6 +361,8 @@ The application uses JavaFX with a custom Canvas-based chessboard.
 ### Features
 
 - Human vs Human, Human vs Classic engine and Human vs Neural engine modes.
+- Lichess-style 5+3, 3+0 and 10+0 clocks, plus unlimited play, with Fischer increments and timeout adjudication.
+- Clock-aware engine time allocation and a 100 ms clock display refresh.
 - Background engine searching.
 - Evaluation gauge with centipawn and mate-score display.
 - Move animation and legal-move highlighting.
@@ -366,6 +370,23 @@ The application uses JavaFX with a custom Canvas-based chessboard.
 - Responsive window layout.
 - Pixel-art chess pieces.
 - PGN import, PGN export and plain-text game export.
+
+### Time Controls
+
+Choose a time control from the right-hand panel before starting a game:
+
+| Control | Starting time per side | Increment per move |
+|---|---:|---:|
+| `5+3` | 5 minutes | 3 seconds |
+| `3+0` | 3 minutes | None |
+| `10+0` | 10 minutes | None |
+| `Unlimited` | No clock | None |
+
+The selected control applies to Human vs Human, Human vs Classic engine and Human vs Neural engine games. A new game resets both clocks, and White's clock starts immediately. After each move, the mover receives the control's increment (if any) and the opponent's clock starts. The clocks are displayed beside each other, the active side is highlighted, and the display refreshes every 100 ms; below 20 seconds it shows tenths of a second. Unlimited play hides the clocks and does not enforce timeouts.
+
+Clock bookkeeping lives in the JavaFX-independent `com.neurochess.core.GameClock` and measures elapsed time with `System.nanoTime()`. It also supports an optional delay for callers, though the desktop time controls currently use no delay. If a player flags, the game ends with a win for the opponent, unless the opponent has insufficient mating material, in which case it is a draw.
+
+During a timed game, the engine's search budget is based on its clock: approximately `remaining time / 20 + half the increment`, capped at 5 seconds and at the remaining time minus a 100 ms safety margin. A hard search deadline enforces that limit. In Unlimited mode, engine moves use a fixed 1-second search budget.
 
 ### Controls
 
@@ -378,6 +399,7 @@ The application uses JavaFX with a custom Canvas-based chessboard.
 | Fullscreen | `F11` |
 | Exit fullscreen | `Esc` |
 | Change theme | Theme dropdown |
+| Choose a time control | Time control dropdown |
 
 ### Themes
 
@@ -398,7 +420,7 @@ The project has JUnit 5 tests covering the following areas:
 
 | Area | Coverage |
 |---|---|
-| Core | Board representation, squares, moves, attack detection and PGN import |
+| Core | Board representation, game clocks, squares, moves, attack detection and PGN import |
 | Move generation | Legal moves, castling, en passant, promotions, pins and checks |
 | Make/Unmake | Board restoration and move-state consistency |
 | Perft | Standard reference-position node counts |
@@ -442,6 +464,7 @@ The project has JUnit 5 tests covering the following areas:
 - [x] ONNX Runtime neural evaluator integration
 - [x] Selectable neural engine mode in the desktop app
 - [x] PGN import and PGN/text export
+- [x] Monotonic Fischer/Bronstein game clocks and clock-aware engine deadlines
 - [x] Generate a large chess-position dataset (40M Stockfish-evaluated positions)
 - [x] Train a CNN evaluator from scratch using PyTorch
 - [x] Export the trained model to ONNX
@@ -452,7 +475,6 @@ The project has JUnit 5 tests covering the following areas:
 - [ ] Run broader, repeatable evaluator-strength and inference-performance comparisons
 - [ ] Improve evaluation with additional chess features
 - [ ] Show standard algebraic notation in the on-screen move list
-- [ ] Add game clocks
 - [ ] Implement UCI protocol support
 
 ---

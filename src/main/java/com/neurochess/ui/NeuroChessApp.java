@@ -1,6 +1,7 @@
 package com.neurochess.ui;
 
 import com.neurochess.core.Board;
+import com.neurochess.core.GameClock;
 import com.neurochess.core.Move;
 import com.neurochess.core.MoveGenerator;
 import com.neurochess.core.PieceType;
@@ -14,6 +15,9 @@ import com.neurochess.engine.SearchConfig;
 import com.neurochess.engine.SearchResult;
 import com.neurochess.engine.Searcher;
 import com.neurochess.ml.NeuroEvaluatorAdapter;
+import javafx.animation.Animation;
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
@@ -32,6 +36,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -58,8 +63,10 @@ public class NeuroChessApp extends Application {
     private static final String MODE_HUMAN = "Human vs Human";
     private static final String MODE_ENGINE = "Human vs Classic engine";
     private static final String MODE_NEURAL = "Human vs Neural engine";
-    private static final String[] TIME_LABELS = {"0.5 s", "1 s", "3 s", "5 s"};
-    private static final long[] TIME_MS = {500, 1000, 3000, 5000};
+    private static final String[] CLOCK_LABELS = {"5+3", "3+0", "10+0", "Unlimited"};
+    private static final long CLOCK_SAFETY_MS = 100;
+    private static final long MAX_ENGINE_MOVE_MS = 5_000;
+    private static final long UNLIMITED_ENGINE_MOVE_MS = 1_000;
 
     /** Length of the background analysis that drives the evaluation gauge in Human vs Human. */
     private static final long ANALYSIS_MS = 600;
@@ -67,8 +74,15 @@ public class NeuroChessApp extends Application {
     private static final int[] START_COUNTS = {8, 2, 2, 2, 1};      // pawn, knight, bishop, rook, queen
     private static final int[] PIECE_VALUES = {1, 3, 3, 5, 9};
 
+    private record TimeControl(long initialMs, long incrementMs) {}
+
     // ---------- game state (touched only on the JavaFX thread) ----------
     private Board board = Board.startPosition();
+    private final GameClock clock = new GameClock();
+    private boolean clockEnabled;
+    private boolean clockEnded;
+    private boolean clockDraw;
+    private Side flaggedSide;
     private String gameStartFen = Board.START_FEN;
     private final List<Integer> moveHistory = new ArrayList<>();
     private final int[] legalMoves = new int[MoveGenerator.MAX_MOVES];
@@ -118,17 +132,23 @@ public class NeuroChessApp extends Application {
     private final CapturedPanel fallenBlack = new CapturedPanel();
     private final ComboBox<String> modeBox = new ComboBox<>();
     private final ComboBox<String> sideBox = new ComboBox<>();
-    private final ComboBox<String> timeBox = new ComboBox<>();
+    private final ComboBox<String> clockBox = new ComboBox<>();
     private final ComboBox<Theme> themeBox = new ComboBox<>();
+    private final Label whiteClock = new Label();
+    private final Label blackClock = new Label();
+    private final HBox clockDisplay = new HBox(8, whiteClock, blackClock);
     private final ObservableList<String> moveRows = FXCollections.observableArrayList();
     private final ListView<String> moveList = new ListView<>(moveRows);
 
     private Stage stage;
     private Scene scene;
+    private Timeline clockTimeline;
 
     @Override
     public void start(Stage stage) {
         this.stage = stage;
+        clockTimeline = new Timeline(new KeyFrame(Duration.millis(100), e -> updateClockDisplay()));
+        clockTimeline.setCycleCount(Animation.INDEFINITE);
         themes = ThemeManager.loadAll();
 
         title.getStyleClass().add("title");
@@ -147,16 +167,23 @@ public class NeuroChessApp extends Application {
         modeBox.setValue(MODE_ENGINE);
         sideBox.getItems().addAll("Play as White", "Play as Black");
         sideBox.setValue("Play as White");
-        timeBox.getItems().addAll(TIME_LABELS);
-        timeBox.setValue("1 s");
-        for (ComboBox<?> box : List.of(modeBox, sideBox, timeBox, themeBox)) {
+        clockBox.getItems().addAll(CLOCK_LABELS);
+        clockBox.setValue("5+3");
+        for (ComboBox<?> box : List.of(modeBox, sideBox, clockBox, themeBox)) {
             box.setMaxWidth(Double.MAX_VALUE);
             box.setMinWidth(0);
         }
         sideBox.disableProperty().bind(modeBox.valueProperty().isEqualTo(MODE_HUMAN));
-        timeBox.disableProperty().bind(modeBox.valueProperty().isEqualTo(MODE_HUMAN));
         modeBox.setOnAction(e -> newGame());      // handlers are attached after the initial values
         sideBox.setOnAction(e -> newGame());
+        clockBox.setOnAction(e -> newGame());
+
+        whiteClock.getStyleClass().add("clock");
+        blackClock.getStyleClass().add("clock");
+        for (Label label : List.of(whiteClock, blackClock)) {
+            label.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(label, Priority.ALWAYS);
+        }
 
         Theme initial = themes.get(0);
         String saved = prefs.get("theme", initial.id());
@@ -184,7 +211,7 @@ public class NeuroChessApp extends Application {
         HBox.setHgrow(status, Priority.ALWAYS);
 
         VBox sideField = field("Side", sideBox);
-        VBox timeField = field("Think time", timeBox);
+        VBox timeField = field("Time control", clockBox);
         HBox sideAndTime = new HBox(8, sideField, timeField);
         for (VBox f : List.of(sideField, timeField)) {
             f.setPrefWidth(1);                    // equal widths: the row's free space is shared evenly
@@ -207,7 +234,7 @@ public class NeuroChessApp extends Application {
 
         VBox content = new VBox(8,
                 title, subtitle, statusRow, engineInfo,
-                field("Mode", modeBox), sideAndTime, field("Theme", themeBox),
+                field("Mode", modeBox), sideAndTime, clockDisplay, field("Theme", themeBox),
                 buttons, material,
                 section("Fallen (White)"), fallenWhite,
                 section("Fallen (Black)"), fallenBlack,
@@ -243,6 +270,7 @@ public class NeuroChessApp extends Application {
         });
 
         applyTheme(initial);
+        resetClock(Side.WHITE);
         refresh();
 
         // Size the window from the usable screen area (excludes the taskbar), so it always fits.
@@ -260,10 +288,13 @@ public class NeuroChessApp extends Application {
         stage.setFullScreenExitHint("Press Esc to leave fullscreen");
         stage.setScene(scene);
         stage.show();
+        clockTimeline.play();
     }
 
     @Override
     public void stop() {
+        if (clockTimeline != null) clockTimeline.stop();
+        clock.pause();
         engine.stop();
         Searcher neural = neuralEngine;
         if (neural != null && neural != engine) neural.stop();
@@ -285,6 +316,68 @@ public class NeuroChessApp extends Application {
     /** A small caption above a control. */
     private VBox field(String caption, Region control) {
         return new VBox(2, section(caption), control);
+    }
+
+    private TimeControl selectedTimeControl() {
+        return switch (clockBox.getValue()) {
+            case "3+0" -> new TimeControl(180_000, 0);
+            case "10+0" -> new TimeControl(600_000, 0);
+            case "Unlimited" -> new TimeControl(0, 0);
+            default -> new TimeControl(300_000, 3_000);
+        };
+    }
+
+    private void resetClock(Side firstSide) {
+        TimeControl control = selectedTimeControl();
+        clock.reset(control.initialMs(), control.incrementMs(), 0);
+        clockEnabled = clock.isEnabled();
+        clockEnded = false;
+        clockDraw = false;
+        flaggedSide = null;
+        clock.start(firstSide);
+        updateClockDisplay();
+    }
+
+    private void updateClockDisplay() {
+        clockDisplay.setVisible(clockEnabled);
+        clockDisplay.setManaged(clockEnabled);
+        if (!clockEnabled) return;
+
+        checkClockFlag();
+        whiteClock.setText("White " + formatClock(clock.remaining(Side.WHITE)));
+        blackClock.setText("Black " + formatClock(clock.remaining(Side.BLACK)));
+        whiteClock.getStyleClass().remove("clock-active");
+        blackClock.getStyleClass().remove("clock-active");
+        if (!clockEnded && clock.isRunning()) {
+            Label active = clock.sideToMove() == Side.WHITE ? whiteClock : blackClock;
+            active.getStyleClass().add("clock-active");
+        }
+    }
+
+    private boolean checkClockFlag() {
+        if (!clockEnabled || clockEnded) return clockEnded;
+        Side flagged = clock.sideToMove();
+        if (flagged == null || !clock.isFlagged(flagged)) return false;
+
+        clock.pause();
+        clockEnded = true;
+        flaggedSide = flagged;
+        clockDraw = clock.isDrawOnFlag(board);
+        cancelSearch();
+        updateStatus();
+        showGameEndEval();
+        return true;
+    }
+
+    private String formatClock(long remainingMs) {
+        if (remainingMs <= 0) return "00:00";
+        if (remainingMs < 20_000) {
+            long tenths = remainingMs / 100;
+            long seconds = tenths / 10;
+            return String.format(Locale.ROOT, "%02d:%02d.%d", seconds / 60, seconds % 60, tenths % 10);
+        }
+        long seconds = (remainingMs + 999) / 1_000;
+        return String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60);
     }
 
     // ---------- themes ----------
@@ -369,7 +462,23 @@ public class NeuroChessApp extends Application {
     }
 
     private void play(int move) {
+        if (isGameOver()) return;
+        Side mover = board.sideToMove();
         cancelSearch();                       // any running analysis is about the old position
+        if (clockEnabled) {
+            clock.pause();
+            if (clock.isFlagged(mover)) {
+                checkClockFlag();
+                updateClockDisplay();
+                return;
+            }
+            clock.switchTurn();
+            if (clock.isFlagged(mover)) {
+                checkClockFlag();
+                updateClockDisplay();
+                return;
+            }
+        }
         int from = Move.from(move);
         int to = Move.to(move);
         board.makeMove(move);
@@ -386,6 +495,7 @@ public class NeuroChessApp extends Application {
         undoOne();
         if (vsEngine() && engineToMove() && !moveHistory.isEmpty()) undoOne();   // back to the human's turn
         selected = Square.NONE;
+        resetClock(board.sideToMove());
         refresh();
     }
 
@@ -401,6 +511,7 @@ public class NeuroChessApp extends Application {
         moveHistory.clear();
         selected = Square.NONE;
         manualFlip = false;
+        resetClock(Side.WHITE);
         executor.submit(() -> {
             engine.newGame();
             Searcher neural = neuralEngine;
@@ -432,6 +543,7 @@ public class NeuroChessApp extends Application {
             moveHistory.addAll(game.moves());
             selected = Square.NONE;
             manualFlip = false;
+            resetClock(board.sideToMove());
             executor.submit(() -> {
                 engine.newGame();
                 Searcher neural = neuralEngine;
@@ -490,6 +602,10 @@ public class NeuroChessApp extends Application {
     }
 
     private String gameResult() {
+        if (clockEnded) {
+            if (clockDraw) return "1/2-1/2";
+            return flaggedSide == Side.WHITE ? "0-1" : "1-0";
+        }
         if (legalCount == 0) {
             if (board.isInCheck(board.sideToMove())) {
                 return board.sideToMove() == Side.WHITE ? "0-1" : "1-0";
@@ -521,6 +637,7 @@ public class NeuroChessApp extends Application {
     }
 
     private boolean isGameOver() {
+        if (checkClockFlag()) return true;
         return legalCount == 0
                 || board.halfmoveClock() >= 100
                 || board.isInsufficientMaterial()
@@ -557,13 +674,23 @@ public class NeuroChessApp extends Application {
         Board searchBoard = Board.fromFen(gameStartFen);
         for (int m : moveHistory) searchBoard.makeMove(m);
         final Side mover = searchBoard.sideToMove();
-        final long millis = engineMove
-                ? TIME_MS[Math.max(0, timeBox.getSelectionModel().getSelectedIndex())]
-                : ANALYSIS_MS;
+        final boolean timedGame = clockEnabled;
 
         if (engineMove) status.setText("The engine ponders...");
         executor.submit(() -> {
-            SearchResult result = searcher.searchTimed(searchBoard, 30, millis);
+            SearchResult result;
+            if (engineMove && timedGame) {
+                long searchStartedAt = System.nanoTime();
+                long remaining = clock.remaining(mover);
+                long safeRemaining = Math.max(1, remaining - CLOCK_SAFETY_MS);
+                long allocation = Math.max(1, remaining / 20 + clock.increment() / 2);
+                long budget = Math.min(MAX_ENGINE_MOVE_MS, Math.min(safeRemaining, allocation));
+                long hardDeadline = searchStartedAt + safeRemaining * 1_000_000L;
+                result = searcher.searchTimed(searchBoard, 30, budget, hardDeadline);
+            } else {
+                long budget = engineMove ? UNLIMITED_ENGINE_MOVE_MS : ANALYSIS_MS;
+                result = searcher.searchTimed(searchBoard, 30, budget);
+            }
             Platform.runLater(() -> onSearchFinished(id, result, mover, engineMove));
         });
     }
@@ -578,6 +705,16 @@ public class NeuroChessApp extends Application {
 
     /** When the game is over, the gauge shows the result instead of an evaluation. */
     private void showGameEndEval() {
+        if (clockEnded) {
+            if (clockDraw) {
+                setEval(0, 0.5, "1/2-1/2");
+            } else {
+                boolean whiteWon = flaggedSide == Side.BLACK;
+                setEval(0, whiteWon ? 1.0 : 0.0, whiteWon ? "1-0" : "0-1");
+            }
+            engineInfo.setText("");
+            return;
+        }
         Side stm = board.sideToMove();
         if (legalCount == 0 && board.isInCheck(stm)) {
             boolean whiteWon = stm == Side.BLACK;
@@ -649,8 +786,13 @@ public class NeuroChessApp extends Application {
         updateStatus();
         updateMoveList();
         updateFallen();
-        if (isGameOver()) showGameEndEval();
-        maybeStartSearch();
+        if (isGameOver()) {
+            clock.pause();
+            showGameEndEval();
+        } else {
+            if (clockEnabled) clock.resume();
+            maybeStartSearch();
+        }
     }
 
     private void updateBoardView() {
@@ -667,6 +809,11 @@ public class NeuroChessApp extends Application {
     }
 
     private void updateStatus() {
+        if (clockEnded) {
+            if (clockDraw) status.setText("Draw on time: the opponent cannot mate.");
+            else status.setText((flaggedSide == Side.WHITE ? "Black" : "White") + " wins on time.");
+            return;
+        }
         Side stm = board.sideToMove();
         if (legalCount == 0) {
             if (board.isInCheck(stm)) {
