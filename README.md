@@ -28,9 +28,10 @@ The engine supports two interchangeable evaluators:
 
 ## Screenshots
 
-<img width="1260" height="673" alt="avengers" src="https://github.com/user-attachments/assets/85337e16-fc76-4274-badc-f692daa3a39b" />
+<img width="1366" height="730" alt="CivilWar" src="https://github.com/user-attachments/assets/35372090-c273-43c4-be7f-5b2b00f64ca7" />
 
-<img width="1264" height="674" alt="dungeon" src="https://github.com/user-attachments/assets/e5b223f3-fee6-4bed-ad11-737ff3148b08" />
+<img width="1366" height="726" alt="dungeon" src="https://github.com/user-attachments/assets/1ac31994-5236-4e30-a9f9-b73aaf974439" />
+
 
 
 ## Tech Stack
@@ -384,6 +385,9 @@ Choose a time control from the right-hand panel before starting a game:
 
 The selected control applies to Human vs Human, Human vs Classic engine and Human vs Neural engine games. A new game resets both clocks, and White's clock starts immediately. After each move, the mover receives the control's increment (if any) and the opponent's clock starts. The clocks are displayed beside each other, the active side is highlighted, and the display refreshes every 100 ms; below 20 seconds it shows tenths of a second. Unlimited play hides the clocks and does not enforce timeouts.
 
+<img width="328" height="134" alt="mode" src="https://github.com/user-attachments/assets/23b8bed2-f901-40f9-aeb2-6c7b55bce6f3" />
+
+
 Clock bookkeeping lives in the JavaFX-independent `com.neurochess.core.GameClock` and measures elapsed time with `System.nanoTime()`. It also supports an optional delay for callers, though the desktop time controls currently use no delay. If a player flags, the game ends with a win for the opponent, unless the opponent has insufficient mating material, in which case it is a draw.
 
 During a timed game, the engine's search budget is based on its clock: approximately `remaining time / 20 + half the increment`, capped at 5 seconds and at the remaining time minus a 100 ms safety margin. A hard search deadline enforces that limit. In Unlimited mode, engine moves use a fixed 1-second search budget.
@@ -400,6 +404,9 @@ During a timed game, the engine's search budget is based on its clock: approxima
 | Exit fullscreen | `Esc` |
 | Change theme | Theme dropdown |
 | Choose a time control | Time control dropdown |
+
+<img width="158" height="153" alt="timecontrol" src="https://github.com/user-attachments/assets/95d02825-2b8a-4435-882c-947ceb5a39ff" />
+
 
 ### Themes
 
